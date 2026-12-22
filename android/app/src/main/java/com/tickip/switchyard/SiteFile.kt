@@ -67,6 +67,8 @@ object SiteFile {
         .put("address", s.url)
         .put("pullToRefresh", s.pullToRefresh)
         .put("color", s.color)
+        .put("alertDown", s.alertDown)
+        .put("alertPrinter", s.alertPrinter)
         .apply { s.loginUrl?.let { put("loginPage", it) } }
 
     private fun read(o: JSONObject, id: String): Site? {
@@ -80,6 +82,8 @@ object SiteFile {
             loginUrl = login?.url,
             pullToRefresh = o.opt("pullToRefresh") as? Boolean ?: true,
             color = (o.opt("color") as? Number)?.toInt()?.takeIf { it in Site.COLORS.indices } ?: 0,
+            alertDown = o.opt("alertDown") == true,
+            alertPrinter = o.opt("alertPrinter") == true,
         )
     }
 }

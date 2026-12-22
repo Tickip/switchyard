@@ -6,6 +6,9 @@ class SwitchyardApp : Application() {
     override fun onCreate() {
         super.onCreate()
         // Before any screen: every site has its storage name, also in a list saved by an older version.
-        Prefs(this).fillInStorage()
+        val prefs = Prefs(this)
+        prefs.fillInStorage()
+        // Normally still there; Android drops it when the app is stopped by force.
+        Alerts.schedule(this, prefs.sites)
     }
 }

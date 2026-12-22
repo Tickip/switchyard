@@ -30,14 +30,19 @@ no signing key, password or token is stored in it or its history.
 - **Links** within a site stay there. A link to another site in your list
   asks first, naming both sites and the address. All others open in your
   browser when you tap them. A page can't do either by itself.
+- **Alerts**, off until you switch them on for a site: when it stops answering,
+  and for a Prusa printer with PrusaLink when a print finishes or stops, or the
+  printer pauses, needs attention or reports an error. Tap one to open the site.
 - **Home screen icons.** Give a site its own icon that opens the app right there.
 - **Save the list to a file** and bring it back, on this phone or another one.
-  The file holds names, addresses and settings, never passwords or logins.
+  The file holds names, addresses and settings (alert switches too), never
+  passwords or logins.
 - Follows the phone's light or dark mode.
 
-Everything you enter stays on the phone. The only address the app contacts by
-itself is GitHub, to look for a new version. It has no alerts, and pages can't
-use the camera, microphone or location through it.
+Everything you enter stays on the phone. By itself the app
+contacts only GitHub, to look for a new version, and the sites you switched
+alerts on for (see [Alerts](#alerts)). Pages can't use the camera, microphone or
+location, or send notifications.
 
 ### Security notes
 
@@ -85,6 +90,37 @@ What this does not cover:
 - A password manager fills in by host, and may offer one site's password on
   another port of the same machine.
 
+### Alerts
+
+While at least one site has an alert switched on, the app checks those sites
+about every 15 minutes, using Android's own scheduler. There is no permanent
+notification, and nothing runs when all alerts are off.
+
+- **Stops answering.** Any answer counts as alive, also "not logged in". You get
+  one alert after two failed checks in a row, and a quiet one when it is back.
+- **Away from home.** A failed check only counts when another watched site in the
+  same kind of place (home network, VPN, internet) did answer. If none does, the
+  app takes it that the phone is somewhere else and stays silent. So when
+  everything you watch fails at once, you hear nothing. If you watch only one
+  site, the app tries up to twelve others on your list instead.
+- On somebody else's network, a device that happens to have the same address as
+  one of yours can fool this, and cause a wrong alert.
+- **Printers.** The app reads the printer's status and compares it with the last
+  one, so you hear about a print that ended between two checks, once. The
+  printer doesn't always say how: after "print over" have a look yourself. If the
+  printer still showed "finished" from an earlier print, a short one that starts
+  and ends between two checks goes unnoticed.
+- **Printer login.** Alerts use the pop-up login you chose to remember for that
+  site. It is sent only to the site's own address and only by the Digest method,
+  so never readable on the way. If the printer refuses it, the app doesn't try
+  again by itself, and tells you.
+- The checks use no cookies and follow no redirects.
+- Alerts can be late. Battery saving can delay them, they need the phone to reach
+  the site, and Android may skip checks on Wi-Fi without internet.
+- Names of files come from the printer, so they are cut short and cleaned before
+  they are shown. If your lock screen hides private content, it shows only the
+  kind of alert.
+
 ### Limits
 
 - A download stops if Android closes the app.
@@ -122,7 +158,7 @@ cd android
 ```
 
 The version is set once, in `android/app/build.gradle.kts`. The app's rules
-(what a link does, how sites are kept apart, which sites stay loaded, when a login is used, what a list
+(what a link does, how sites are kept apart, when an alert is due, which sites stay loaded, when a login is used, what a list
 file may contain) are plain Kotlin with tests that need no phone.
 
 ### Release signing

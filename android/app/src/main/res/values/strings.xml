@@ -47,6 +47,62 @@
     <string name="forget_login">Forget the saved login</string>
     <string name="login_forgotten">Forgotten. A site you\'re logged in to now may stay open until the app is closed completely.</string>
 
+    <!-- Alerts, in a site's settings -->
+    <string name="alert_down_label">Tell me when it stops answering</string>
+    <string name="alert_down_note">You get one alert after two failed checks in a row, and a quiet one when it is back. If none of the sites you watch answer, Switchyard takes it that you\'re away from home and says nothing. If this is the only one you watch, it tries the other sites on your list to find out; with no others there, it can\'t tell and says nothing.</string>
+    <string name="alert_printer_label">Printer alerts</string>
+    <string name="alert_printer_intro">Only for a Prusa printer with PrusaLink. Tells you when a print finishes or stops, and when the printer pauses, needs you or reports an error.</string>
+    <string name="alerts_limits">Switchyard checks about every 15 minutes, so alerts can come late, and battery saving can delay them more. It only works while the phone can reach the site: on your home network, or through a VPN.</string>
+    <string name="alerts_blocked">Android doesn\'t let Switchyard show notifications, so you won\'t see any alerts.</string>
+    <string name="alerts_allow">Open notification settings</string>
+    <string name="alert_check_now">Save and check now</string>
+    <string name="alert_checking">Checking…</string>
+    <string name="alert_never_checked">Not checked yet</string>
+    <string name="alert_checked">Last checked: %1$s</string>
+    <string name="alert_answers">It answers.</string>
+    <string name="alert_silent">It didn\'t answer.</string>
+    <string name="alert_silent_away">It didn\'t answer, and neither did anything else that would show you\'re at home. This one doesn\'t count.</string>
+    <string name="alert_unsure">Something answers there, but the phone doesn\'t trust its security certificate. This one doesn\'t count.</string>
+    <string name="printer_is">Printer: %1$s</string>
+    <string name="printer_is_percent">Printer: %1$s, %2$d%%</string>
+    <string name="printer_idle">idle</string>
+    <string name="printer_ready">ready</string>
+    <string name="printer_busy">busy</string>
+    <string name="printer_printing">printing</string>
+    <string name="printer_paused">paused</string>
+    <string name="printer_finished">print finished</string>
+    <string name="printer_stopped">print stopped</string>
+    <string name="printer_error">error</string>
+    <string name="printer_attention">needs attention</string>
+    <string name="printer_unknown">in a state Switchyard doesn\'t know</string>
+    <string name="printer_not_one">This doesn\'t look like a printer with PrusaLink, so there won\'t be any printer alerts.</string>
+    <string name="printer_login_title">Printer alerts for %1$s need a login</string>
+    <string name="printer_login_missing">Printer alerts need a saved login. Open the site, log in, and tick “Remember on this phone”.</string>
+    <string name="printer_login_refused">The printer didn\'t accept the saved login, so Switchyard stopped trying it. Open the site, log in again, and tick “Remember on this phone”. If the site opens without asking, tap “Save and check now” in its settings.</string>
+    <string name="printer_login_open">Open the site</string>
+
+    <!-- Alerts, as notifications -->
+    <string name="channel_printer">Printer alerts</string>
+    <string name="channel_down">Sites that stop answering</string>
+    <string name="alert_down_title">%1$s stopped answering</string>
+    <string name="alert_down_text">Two checks in a row got no answer.</string>
+    <string name="alert_back_title">%1$s is back</string>
+    <string name="alert_back_text">It answers again.</string>
+    <string name="alert_finished_title">%1$s: print finished</string>
+    <string name="alert_finished_text">The print is done.</string>
+    <string name="alert_stopped_title">%1$s: print stopped</string>
+    <string name="alert_stopped_text">The print was stopped before it was done.</string>
+    <string name="alert_over_title">%1$s: print over</string>
+    <string name="alert_over_text">It isn\'t printing any more, but it doesn\'t say whether the print finished.</string>
+    <string name="alert_over_next_text">That print is over and the next one has started. The printer doesn\'t say whether the first one finished.</string>
+    <string name="alert_paused_title">%1$s: print paused</string>
+    <string name="alert_paused_text">The print is waiting.</string>
+    <string name="alert_attention_title">%1$s needs attention</string>
+    <string name="alert_attention_text">Look at the printer\'s screen.</string>
+    <string name="alert_error_title">%1$s: printer error</string>
+    <string name="alert_error_text">The printer reports an error.</string>
+    <string name="alert_file">Last file seen: %1$s</string>
+
     <!-- Pages that can't be shown -->
     <string name="retry">Try again</string>
     <string name="unreachable_title">Can\'t reach %1$s</string>

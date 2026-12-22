@@ -17,6 +17,7 @@ class SettingsActivity : Activity() {
     private companion object {
         const val REQUEST_EXPORT = 1
         const val REQUEST_IMPORT = 2
+        const val REQUEST_NOTIFICATIONS = 3
     }
 
     private lateinit var prefs: Prefs
@@ -127,6 +128,7 @@ class SettingsActivity : Activity() {
 
     private fun applyImport(sites: List<Site>) {
         SiteChanges.listChanged(this, prefs, sites)
+        if (sites.any { it.hasAlerts }) Alerts.askPermission(this, REQUEST_NOTIFICATIONS)
         toast(R.string.import_done)
     }
 

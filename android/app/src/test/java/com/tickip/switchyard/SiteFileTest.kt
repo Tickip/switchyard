@@ -30,6 +30,14 @@ class SiteFileTest {
         assertEquals("", (file("""[{"address":"192.0.2.9","storage":"id-a","id":"id-a"}]""") as Parsed.Ok).sites.single().storage)
     }
 
+    @Test fun alertSwitchesTravelWithTheList() {
+        val on = a.copy(alertDown = true, alertPrinter = true)
+        assertEquals(listOf(on, b), SiteFile.decode(SiteFile.encode(listOf(on, b))))
+        assertEquals(listOf(on.copy(id = "new-1")), (import(SiteFile.export(listOf(on))) as Parsed.Ok).sites)
+        // Off in a file from before there were alerts, and for anything but a plain yes.
+        assertFalse((file("""[{"address":"192.0.2.9","alertDown":"true"}]""") as Parsed.Ok).sites.single().hasAlerts)
+    }
+
     @Test fun exportComesBackWithNewIds() {
         val text = SiteFile.export(listOf(a, b))
         assertFalse(text.contains("id-a"))

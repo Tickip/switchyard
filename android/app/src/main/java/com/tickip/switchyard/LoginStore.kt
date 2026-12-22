@@ -17,7 +17,8 @@ import javax.crypto.spec.GCMParameterSpec
  * never leaves the phone's keystore, and tied to their [LoginScope]: the scope is part of
  * the encryption, so a stored login can't be moved to another address. Callers only ask for
  * scopes on the site's own host and port ([LoginOwner]), so no site gets another one's
- * login. Main thread, except [find].
+ * login. Main thread, except [find]
+ * and [findRemembered].
  */
 class LoginStore(context: Context) {
     private val app = context.applicationContext
@@ -25,6 +26,12 @@ class LoginStore(context: Context) {
 
     /** The login to use for [scope]: the one typed since the app started, else the remembered one. */
     fun find(scope: LoginScope): Login? = synchronized(session) { session[scope] } ?: remembered(scope)
+
+    /** For checks in the background: only what was remembered on purpose, never what was typed for now. */
+    fun findRemembered(scope: LoginScope): SavedLogin? =
+        remembered(scope)?.let { SavedLogin(it, sp.getString(scope.encode(), "").orEmpty().takeLast(24), wasRefused(scope)) }
+
+    fun hasRemembered(siteUrl: String) = sp.all.keys.any { k -> LoginScope.decode(k)?.isFor(siteUrl) == true }
 
     fun isRemembered(scope: LoginScope) = sp.contains(scope.encode())
 

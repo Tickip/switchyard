@@ -12,7 +12,13 @@ data class Site(
     val color: Int = 0,
     /** The name of the site's own storage; see [SiteStorage]. Filled in when the list is saved, never exported. */
     val storage: String = "",
+    /** Tell the user when it stops answering. */
+    val alertDown: Boolean = false,
+    /** Tell the user about prints; for PrusaLink printers. */
+    val alertPrinter: Boolean = false,
 ) {
+    val hasAlerts: Boolean get() = alertDown || alertPrinter
+
     /** The first letter or digit of the name, for the icon. */
     val letter: String
         get() {

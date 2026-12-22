@@ -61,7 +61,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     /** History of sites that are not loaded any more; kept in memory only. */
     private var dropped = SavedPages<Bundle>()
     private var shown: SiteTab? = null
-    private var sharedStorageNotice: AlertDialog? = null
+    private var appNotice: AlertDialog? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var onScreen = false
 
@@ -134,6 +134,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         catchUp()
         updater.onResume()
         tellAboutSharedStorage()
+        tellAboutPrinterLogin()
     }
 
     override fun onPause() {
@@ -156,7 +157,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         picker.hide()
         links.hide()
         prompter.hide()
-        sharedStorageNotice?.dismiss()
+        appNotice?.dismiss()
         fileCallback?.onReceiveValue(null)
         fileCallback = null
         shown = null
@@ -362,7 +363,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         } // else onResume opens it.
     }
 
-    override fun canAsk(tab: SiteTab) = onScreen && shown === tab && !links.isUp && !prompter.isUp && !picker.isUp && sharedStorageNotice?.isShowing != true
+    override fun canAsk(tab: SiteTab) = onScreen && shown === tab && !links.isUp && !prompter.isUp && !picker.isUp && appNotice?.isShowing != true
 
     override fun askToOpen(tab: SiteTab, siteId: String?, uri: Uri) {
         val url = uri.toString()
@@ -375,12 +376,24 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     /** Once, and always in Settings: this phone can't keep the sites' logins apart. */
     private fun tellAboutSharedStorage() {
         if (Profiles.supported || prefs.sharedStorageNoticeShown || prefs.sites.isEmpty() || links.isUp || prompter.isUp) return
-        if (sharedStorageNotice?.isShowing == true) return
-        sharedStorageNotice = AlertDialog.Builder(this)
+        if (appNotice?.isShowing == true) return
+        appNotice = AlertDialog.Builder(this)
             .setTitle(R.string.shared_storage_title)
             .setMessage(R.string.shared_storage_text)
             .setPositiveButton(R.string.ok) { _, _ -> prefs.sharedStorageNoticeShown = true }
             .setCancelable(false)
+            .show()
+    }
+
+    /** Once: printer alerts can't work without a login. The site's settings keep saying it. */
+    private fun tellAboutPrinterLogin() {
+        if (links.isUp || prompter.isUp || appNotice?.isShowing == true) return
+        val (site, refused) = Alerts.takeLoginProblem(this) ?: return
+        appNotice = AlertDialog.Builder(this)
+            .setTitle(getString(R.string.printer_login_title, site.name))
+            .setMessage(if (refused) R.string.printer_login_refused else R.string.printer_login_missing)
+            .setPositiveButton(R.string.printer_login_open) { _, _ -> prefs.site(site.id)?.let { open(it) } }
+            .setNegativeButton(R.string.close, null)
             .show()
     }
 
