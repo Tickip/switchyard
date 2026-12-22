@@ -61,11 +61,18 @@ class OutageRuleTest {
         assertFalse(OutageRule.round(mapOf("nas" to Outage(1)), mapOf("nas" to Seen(Life.SILENT, null), "x" to Seen(Life.ANSWERS, NetKind.INTERNET)))["nas"]!!.counted)
     }
 
-    @Test fun theOnlyWatchedSiteNeedsOthersToTell() {
+    @Test fun silentSitesNeedOthersToTell() {
         assertTrue(OutageRule.needsOthers(setOf("nas"), mapOf("nas" to silent)))
         assertFalse(OutageRule.needsOthers(setOf("nas"), mapOf("nas" to up)))
         assertFalse(OutageRule.needsOthers(setOf("nas"), mapOf("nas" to silent, "printer" to up)))
-        assertFalse(OutageRule.needsOthers(setOf("nas", "router"), mapOf("nas" to silent, "router" to silent)))
+        // Both on one machine, perhaps: the rest of the list can tell.
+        val both = mapOf("nas" to silent, "router" to silent)
+        assertTrue(OutageRule.needsOthers(both.keys, both))
+        val down = OutageRule.round(both.mapValues { Outage(1) }, both + ("other" to up))
+        assertEquals(listOf(SITE_STOPPED, SITE_STOPPED), down.values.map { it.event })
+        assertTrue(OutageRule.round(both.mapValues { Outage(1) }, both).values.none { it.counted })
+        // An answer from the internet says nothing about home, so the others are still needed.
+        assertTrue(OutageRule.needsOthers(setOf("nas"), mapOf("nas" to silent, "web" to Seen(Life.ANSWERS, NetKind.INTERNET))))
         assertFalse(OutageRule.needsOthers(emptySet(), mapOf("printer" to silent)))
         // An unwatched site answers: that is enough, and it gets no alerts itself.
         val steps = OutageRule.round(mapOf("nas" to Outage(1)), mapOf("nas" to silent, "other" to up))

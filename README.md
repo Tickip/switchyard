@@ -98,11 +98,11 @@ notification, and nothing runs when all alerts are off.
 
 - **Stops answering.** Any answer counts as alive, also "not logged in". You get
   one alert after two failed checks in a row, and a quiet one when it is back.
-- **Away from home.** A failed check only counts when another watched site in the
-  same kind of place (home network, VPN, internet) did answer. If none does, the
-  app takes it that the phone is somewhere else and stays silent. So when
-  everything you watch fails at once, you hear nothing. If you watch only one
-  site, the app tries up to twelve others on your list instead.
+- **Away from home.** A failed check only counts when another site in the same
+  kind of place (home network, VPN, internet) did answer. If none of the sites
+  you watch does, the app tries up to twelve others on your list. If those are
+  silent too, it takes it that the phone is somewhere else and says nothing. So
+  when everything at home fails at once, you hear nothing.
 - On somebody else's network, a device that happens to have the same address as
   one of yours can fool this, and cause a wrong alert.
 - **Printers.** The app reads the printer's status and compares it with the last

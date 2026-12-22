@@ -17,8 +17,7 @@ import javax.crypto.spec.GCMParameterSpec
  * never leaves the phone's keystore, and tied to their [LoginScope]: the scope is part of
  * the encryption, so a stored login can't be moved to another address. Callers only ask for
  * scopes on the site's own host and port ([LoginOwner]), so no site gets another one's
- * login. Main thread, except [find]
- * and [findRemembered].
+ * login. Main thread, except [find] and [findRemembered].
  */
 class LoginStore(context: Context) {
     private val app = context.applicationContext

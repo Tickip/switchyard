@@ -85,11 +85,15 @@ object OutageRule {
         }.toMap()
 
     /**
-     * True when the only watched site is silent: then the other sites in the list are tried
-     * too, to tell an outage from being away.
+     * True when a watched site is silent and nothing in the same kind of place answered: then
+     * the other sites in the list are tried too, to tell an outage from being away. Several
+     * watched sites can run on one machine, and go down together.
      */
     fun needsOthers(watched: Set<String>, seen: Map<String, Seen>): Boolean =
-        watched.size == 1 && seen[watched.single()]?.life == Life.SILENT && seen.values.none { it.life == Life.ANSWERS }
+        watched.mapNotNull { seen[it] }.any { silent ->
+            silent.life == Life.SILENT &&
+                seen.values.none { it.life == Life.ANSWERS && (it.kind ?: NetKind.HOME) == (silent.kind ?: NetKind.HOME) }
+        }
 }
 
 // ── a printer ────────────────────────────────────────────────────────

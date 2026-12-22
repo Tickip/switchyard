@@ -49,7 +49,7 @@
 
     <!-- Alerts, in a site's settings -->
     <string name="alert_down_label">Tell me when it stops answering</string>
-    <string name="alert_down_note">You get one alert after two failed checks in a row, and a quiet one when it is back. If none of the sites you watch answer, Switchyard takes it that you\'re away from home and says nothing. If this is the only one you watch, it tries the other sites on your list to find out; with no others there, it can\'t tell and says nothing.</string>
+    <string name="alert_down_note">You get one alert after two failed checks in a row, and a quiet one when it is back. If none of the sites you watch answer, Switchyard tries the others on your list. If those don\'t answer either, it takes it that you\'re away from home and says nothing.</string>
     <string name="alert_printer_label">Printer alerts</string>
     <string name="alert_printer_intro">Only for a Prusa printer with PrusaLink. Tells you when a print finishes or stops, and when the printer pauses, needs you or reports an error.</string>
     <string name="alerts_limits">Switchyard checks about every 15 minutes, so alerts can come late, and battery saving can delay them more. It only works while the phone can reach the site: on your home network, or through a VPN.</string>
