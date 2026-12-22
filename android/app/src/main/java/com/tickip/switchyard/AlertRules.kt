@@ -136,10 +136,10 @@ data class PrinterStatus(val state: PrinterState, val job: Long? = null, val per
 object DeviceText {
     const val MAX = 60
 
-    fun clean(text: String): String {
+    fun clean(text: String, max: Int = MAX): String {
         val out = StringBuilder()
         var i = 0
-        while (i < text.length && out.length <= 4 * MAX) {
+        while (i < text.length && out.length <= 4 * max) {
             val c = text.codePointAt(i)
             i += Character.charCount(c)
             when (Character.getType(c).toByte()) {
@@ -150,8 +150,8 @@ object DeviceText {
             }
         }
         val s = out.toString().replace(Regex(" {2,}"), " ").trim()
-        if (s.codePointCount(0, s.length) <= MAX) return s
-        return s.substring(0, s.offsetByCodePoints(0, MAX - 1)).trimEnd() + "…"
+        if (s.codePointCount(0, s.length) <= max) return s
+        return s.substring(0, s.offsetByCodePoints(0, max - 1)).trimEnd() + "…"
     }
 }
 
@@ -256,7 +256,7 @@ object PrinterRule {
 // ── all of it, per site ──────────────────────────────────────────────
 
 /** How the last check went, for the site's settings. */
-data class LastCheck(val at: Long, val life: Life, val counted: Boolean, val printer: Printer? = null, val state: PrinterStatus? = null) {
+data class LastCheck(val at: Long, val life: Life, val counted: Boolean, val printer: Printer? = null, val state: PrinterStatus? = null, val feed: FeedCheck? = null) {
     enum class Printer { OK, NO_LOGIN, REFUSED, NOT_A_PRINTER }
 
     val needsLogin: Boolean get() = printer == Printer.NO_LOGIN || printer == Printer.REFUSED
@@ -272,8 +272,11 @@ data class AlertState(
     val refused: String? = null,
     /** The user knows that the printer needs a login. */
     val toldLogin: Boolean = false,
+    /** The alerts the site offers itself. */
+    val feed: FeedMemory? = null,
 ) {
     fun encode(): String = JSONObject().put("origin", origin).put("toldLogin", toldLogin).putOpt("refused", refused)
+        .putOpt("feed", feed?.encode())
         .putOpt("outage", outage?.let { JSONObject().put("failed", it.failed).put("told", it.told).putOpt("kind", it.kind?.name) })
         .putOpt("printer", printer?.let {
             JSONObject().putOpt("job", it.job).put("running", it.running).putOpt("end", it.end?.name)
@@ -282,6 +285,9 @@ data class AlertState(
         .putOpt("last", last?.let {
             JSONObject().put("at", it.at).put("life", it.life.name).put("counted", it.counted).putOpt("printer", it.printer?.name)
                 .putOpt("state", it.state?.state?.name).putOpt("job", it.state?.job).putOpt("percent", it.state?.percent)
+                .putOpt("feed", it.feed?.let { f ->
+                    JSONObject().put("result", f.result.name).putOpt("level", f.level?.name).put("needs", f.needs).putOpt("readAt", f.readAt)
+                })
         })
         .toString()
 
@@ -306,10 +312,14 @@ data class AlertState(
                     LastCheck(
                         it.optLong("at"), it.pick<Life>("life") ?: Life.UNSURE, it.optBoolean("counted"), it.pick<LastCheck.Printer>("printer"),
                         state?.let { s -> PrinterStatus(s, it.number("job"), it.number("percent")?.toInt()) },
+                        it.optJSONObject("feed")?.let { f ->
+                            f.pick<FeedCheck.Result>("result")?.let { r -> FeedCheck(r, f.pick<Feed.Level>("level"), f.optInt("needs"), f.number("readAt")) }
+                        },
                     )
                 },
                 o.opt("refused") as? String,
                 o.optBoolean("toldLogin"),
+                o.optJSONObject("feed")?.let { FeedMemory.decode(it) },
             )
         }
 

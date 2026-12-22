@@ -33,6 +33,7 @@ no signing key, password or token is stored in it or its history.
 - **Alerts**, off until you switch them on for a site: when it stops answering,
   and for a Prusa printer with PrusaLink when a print finishes or stops, or the
   printer pauses, needs attention or reports an error. Tap one to open the site.
+  A site can also [offer its own alerts](#alerts-from-a-site).
 - **Home screen icons.** Give a site its own icon that opens the app right there.
 - **Save the list to a file** and bring it back, on this phone or another one.
   The file holds names, addresses and settings (alert switches too), never
@@ -65,6 +66,12 @@ location, or send notifications.
   app the host but not the port, so the app works the port out from what the
   page loaded. When more than one port of that host is in use, it asks each
   time, says so, and never sends a saved login.
+- **Keys for alerts from a site** are stored encrypted like saved logins, tied to
+  that site's address. They are never shown again, exported or logged, and go
+  when the site is deleted or moved, or with **Forget all saved logins**. A key
+  is sent with every check. Over plain `http://` it travels as readable text, and
+  on somebody else's network a device at the same address could receive it. So
+  use a key that opens nothing but the alerts.
 - **Downloads** use only the cookies and login of the site they started from,
   and stop when they are sent on to another site in your list.
 - The step from 0.1.0 to 0.1.1 removes the old shared cookies, so you log in to
@@ -114,12 +121,70 @@ notification, and nothing runs when all alerts are off.
   site. It is sent only to the site's own address and only by the Digest method,
   so never readable on the way. If the printer refuses it, the app doesn't try
   again by itself, and tells you.
+- **Alerts from a site** are described [below](#alerts-from-a-site).
 - The checks use no cookies and follow no redirects.
 - Alerts can be late. Battery saving can delay them, they need the phone to reach
   the site, and Android may skip checks on Wi-Fi without internet.
 - Names of files come from the printer, so they are cut short and cleaned before
   they are shown. If your lock screen hides private content, it shows only the
   kind of alert.
+
+### Alerts from a site
+
+A site you run yourself can tell the app what to alert you about. Under **Edit
+site**, switch on **Alerts from this site** and fill in the address (on the site
+itself, `/alerts` will do) and the key that the site gave you. **Save and check
+now** shows what came out.
+
+The app sends a `GET` to that address with the header `X-Alerts-Key: <key>`, in
+the background check described above. The answer is JSON, 64 KB at most:
+
+```json
+{
+  "format": 1,
+  "checked_at": "2030-05-01T07:30:00Z",
+  "level": "needs",
+  "unread": ["garage"],
+  "items": [
+    {
+      "id": "greenhouse.too-cold",
+      "level": "needs",
+      "title": "The greenhouse is 2 °C",
+      "body": "The heater has been off since 5:10.",
+      "url": "/greenhouse#heater",
+      "since": "2030-05-01T05:10:00Z"
+    }
+  ],
+  "daily": {
+    "id": "2030-05-01",
+    "title": "Good morning",
+    "body": "Tomatoes watered, two windows open."
+  }
+}
+```
+
+- `level` is `ok`, `watch` or `needs`. Only items with `needs` alert, once for
+  each `id`. If the title or text changes, the notification changes without a
+  sound. One you swiped away or opened doesn't come back.
+- The part of an `id` before the first dot is its area. An item is taken as solved
+  once it is missing from two answers in a row, neither of which lists its area in
+  `unread` (parts the site couldn't read this time). Its notification then goes,
+  and the same `id` alerts again if it ever returns.
+- `daily` is a message without sound, shown once for each `id`; a newer one takes
+  its place. Use `null` for none.
+- `url` is the page to open. It counts only on the site's own scheme, host and
+  port; with anything else, the site just opens.
+- `unread`, `since`, `body`, `url` and `daily` can be left out or `null`. Fields the
+  app doesn't know are ignored. An item without an `id` makes the whole answer
+  unusable.
+- Answer `401` for a wrong key, `404` when alerts aren't set up, and `503` when
+  there is no fresh reading. After about an hour of only `503` you get one alert
+  about that. For the other two the app tells you once, and keeps trying.
+- Titles are cut at 60 characters and texts at 300. Up to five alerts per site get
+  their own notification; the rest share one. With more than 50 at once, the app
+  only counts the ones beyond that.
+- No answer at all changes nothing here. For that there is **Tell me when it stops
+  answering**.
 
 ### Limits
 

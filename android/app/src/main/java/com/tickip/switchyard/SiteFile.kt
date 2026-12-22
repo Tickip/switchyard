@@ -69,12 +69,15 @@ object SiteFile {
         .put("color", s.color)
         .put("alertDown", s.alertDown)
         .put("alertPrinter", s.alertPrinter)
+        .put("alertSite", s.alertFeed)
+        .apply { s.feedUrl?.let { put("alertsAddress", it) } }
         .apply { s.loginUrl?.let { put("loginPage", it) } }
 
     private fun read(o: JSONObject, id: String): Site? {
         val url = (o.opt("address") as? String)?.let { Address.normalize(it) } ?: return null
         val name = (o.opt("name") as? String)?.let { Site.cleanName(it) }.orEmpty()
         val login = (o.opt("loginPage") as? String)?.let { Address.loginPage(it, url) } as? Address.LoginPage.Ok
+        val feed = (o.opt("alertsAddress") as? String)?.let { Address.loginPage(it, url) } as? Address.LoginPage.Ok
         return Site(
             id = id,
             name = name.ifEmpty { Address.display(url).take(Site.MAX_NAME) },
@@ -84,6 +87,8 @@ object SiteFile {
             color = (o.opt("color") as? Number)?.toInt()?.takeIf { it in Site.COLORS.indices } ?: 0,
             alertDown = o.opt("alertDown") == true,
             alertPrinter = o.opt("alertPrinter") == true,
+            alertFeed = o.opt("alertSite") == true && feed?.url != null,
+            feedUrl = feed?.url,
         )
     }
 }

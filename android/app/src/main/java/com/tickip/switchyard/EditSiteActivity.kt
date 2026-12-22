@@ -43,8 +43,11 @@ class EditSiteActivity : Activity() {
             pull.isChecked = site.pullToRefresh
             alertDown.isChecked = site.alertDown
             alertPrinter.isChecked = site.alertPrinter
+            alertFeed.isChecked = site.alertFeed
+            // Without the site's own part, so it stays right when the address above changes.
+            feedAddress.setText(site.feedUrl?.removePrefix(Address.parse(site.url)!!.base) ?: "")
         }
-        for (switch in listOf(alertDown, alertPrinter)) switch.setOnCheckedChangeListener { _, on ->
+        for (switch in listOf(alertDown, alertPrinter, alertFeed)) switch.setOnCheckedChangeListener { _, on ->
             // Not when Android puts the switches back after turning the phone.
             if (on && hasWindowFocus()) Alerts.askPermission(this, REQUEST_NOTIFICATIONS)
             showAlerts()
@@ -63,6 +66,10 @@ class EditSiteActivity : Activity() {
     private val pull by lazy { findViewById<Switch>(R.id.pull) }
     private val alertDown by lazy { findViewById<Switch>(R.id.alert_down) }
     private val alertPrinter by lazy { findViewById<Switch>(R.id.alert_printer) }
+
+    private val alertFeed by lazy { findViewById<Switch>(R.id.alert_feed) }
+    private val feedAddress by lazy { findViewById<EditText>(R.id.feed_address) }
+    private val feedKey by lazy { findViewById<EditText>(R.id.feed_key) }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
@@ -91,6 +98,14 @@ class EditSiteActivity : Activity() {
             Address.LoginPage.Invalid -> return say(getString(R.string.bad_login_page))
             Address.LoginPage.OtherSite -> return say(getString(R.string.login_page_elsewhere, Address.parse(url)!!.base))
         }
+        val feed = Address.loginPage(feedAddress.text.toString(), url)
+        val feedUrl = (feed as? Address.LoginPage.Ok)?.url
+        val key = feedKey.text.toString().takeIf { it.isNotBlank() }?.let { FeedKey.clean(it) }
+        if (alertFeed.isChecked) {
+            if (feed == Address.LoginPage.OtherSite) return say(getString(R.string.feed_elsewhere, Address.parse(url)!!.base))
+            if (feedUrl == null) return say(getString(R.string.feed_bad_address))
+            if (key == null && feedKey.text.isNotBlank()) return say(getString(R.string.feed_bad_key))
+        }
         val sites = prefs.sites
         val site = Site(
             id = old?.id ?: Prefs.newId(),
@@ -101,13 +116,21 @@ class EditSiteActivity : Activity() {
             color = old?.color ?: SiteList.nextColor(sites),
             alertDown = alertDown.isChecked,
             alertPrinter = alertPrinter.isChecked,
+            alertFeed = alertFeed.isChecked,
+            feedUrl = feedUrl,
         )
         SiteChanges.listChanged(this, prefs, SiteList.put(sites, site))
         if (old == null) prefs.currentId = site.id
         // The note on this screen said it already.
         if (site.alertPrinter && !LoginStore(this).hasRemembered(url)) Alerts.loginTold(this, site)
-        error.visibility = View.GONE
         saved = site
+        if (site.alertFeed) {
+            val keys = FeedKeys(this)
+            if (key != null && !keys.save(site, key)) return say(getString(R.string.feed_key_not_saved))
+            feedKey.text.clear()
+            if (!keys.has(site)) Alerts.feedTold(this, site, FeedCheck.Result.NO_KEY)
+        }
+        error.visibility = View.GONE
         return site
     }
 
@@ -132,7 +155,7 @@ class EditSiteActivity : Activity() {
     private fun showAlerts() {
         fun show(id: Int, visible: Boolean) { findViewById<View>(id).visibility = if (visible) View.VISIBLE else View.GONE }
         val site = saved
-        val on = alertDown.isChecked || alertPrinter.isChecked
+        val on = alertDown.isChecked || alertPrinter.isChecked || alertFeed.isChecked
         val last = site?.let { Alerts.state(this, it).last }
         show(R.id.alert_down_note, alertDown.isChecked)
         show(R.id.alerts, on)
@@ -141,13 +164,17 @@ class EditSiteActivity : Activity() {
         // Once a check got through, the printer evidently doesn't need one.
         val works = last?.printer == LastCheck.Printer.OK
         show(R.id.alert_login, alertPrinter.isChecked && !works && (url == null || !LoginStore(this).hasRemembered(url)))
+        show(R.id.feed, alertFeed.isChecked)
+        val hasKey = site != null && FeedKeys(this).has(site) && (url == null || Address.sameOrigin(url, site.url))
+        feedKey.setHint(if (hasKey) R.string.feed_key_saved else R.string.feed_key_hint)
+        // Only for a site that was saved like this: while filling it in, it goes without saying.
+        show(R.id.feed_missing, alertFeed.isChecked && !hasKey && site?.alertFeed == true)
         findViewById<TextView>(R.id.alert_status).text = if (last == null) getString(R.string.alert_never_checked) else describe(last)
     }
 
     private fun describe(last: LastCheck): String {
-        val time = DateUtils.formatDateTime(this, last.at, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH)
         val lines = mutableListOf(
-            getString(R.string.alert_checked, time),
+            getString(R.string.alert_checked, time(last.at)),
             getString(
                 when {
                     last.life == Life.ANSWERS -> R.string.alert_answers
@@ -181,8 +208,36 @@ class EditSiteActivity : Activity() {
                 lines += if (status.percent == null) getString(R.string.printer_is, state) else getString(R.string.printer_is_percent, state, status.percent)
             }
         }
+        // The note under the key says that it is missing.
+        val said = last.feed?.result == FeedCheck.Result.NO_KEY && findViewById<View>(R.id.feed_missing).visibility == View.VISIBLE
+        if (!said) last.feed?.let { lines += describe(it) }
         return lines.joinToString("\n")
     }
+
+    private fun describe(feed: FeedCheck): String = when (feed.result) {
+        FeedCheck.Result.READING -> {
+            val level = getString(
+                when (feed.level) {
+                    Feed.Level.OK, null -> R.string.feed_level_ok
+                    Feed.Level.WATCH -> R.string.feed_level_watch
+                    Feed.Level.NEEDS -> R.string.feed_level_needs
+                },
+            )
+            val needs = if (feed.needs == 0) getString(R.string.feed_needs_none) else resources.getQuantityString(R.plurals.feed_needs, feed.needs, feed.needs)
+            val read = feed.readAt?.let { getString(R.string.feed_read_at, time(it)) }
+            listOfNotNull(getString(R.string.feed_says, level), needs, read).joinToString(" ")
+        }
+        FeedCheck.Result.NO_READING -> getString(R.string.feed_no_reading)
+        FeedCheck.Result.KEY_REFUSED -> getString(R.string.feed_key_refused)
+        FeedCheck.Result.NOT_SET_UP -> getString(R.string.feed_not_set_up)
+        FeedCheck.Result.NO_KEY -> getString(R.string.feed_no_key)
+        FeedCheck.Result.NEWER -> getString(R.string.feed_newer)
+        FeedCheck.Result.NOT_FEED -> getString(R.string.feed_not_one)
+        FeedCheck.Result.SILENT -> getString(R.string.feed_silent)
+    }
+
+    private fun time(at: Long): String =
+        DateUtils.formatDateTime(this, at, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH)
 
     private fun setUpExtras(site: Site) {
         findViewById<View>(R.id.extras).visibility = View.VISIBLE

@@ -47,6 +47,10 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <receiver
+            android:name=".AlertSwiped"
+            android:exported="false" />
+
         <!-- Gives the installer read access to cache/updates/ only. -->
         <provider
             android:name="androidx.core.content.FileProvider"

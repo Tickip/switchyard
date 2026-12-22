@@ -81,9 +81,51 @@
     <string name="printer_login_refused">The printer didn\'t accept the saved login, so Switchyard stopped trying it. Open the site, log in again, and tick “Remember on this phone”. If the site opens without asking, tap “Save and check now” in its settings.</string>
     <string name="printer_login_open">Open the site</string>
 
+    <!-- Alerts that a site offers itself -->
+    <string name="alert_feed_label">Alerts from this site</string>
+    <string name="alert_feed_intro">For a site that offers its own alerts for Switchyard. Its instructions give you the address and the key.</string>
+    <string name="feed_address_label">Alerts address</string>
+    <string name="feed_address_hint">/alerts</string>
+    <string name="feed_key_label">Key</string>
+    <string name="feed_key_intro">Kept encrypted on this phone. You can\'t look at it again after saving.</string>
+    <string name="feed_key_hint">Paste the key</string>
+    <string name="feed_key_saved">Saved. Paste a new one to replace it.</string>
+    <string name="feed_bad_address">The alerts address doesn\'t look right. It should look like /alerts</string>
+    <string name="feed_elsewhere">The alerts address has to be on the same site, so it should start with %1$s</string>
+    <string name="feed_bad_key">That key has characters in it that a key can\'t have. Copy it again.</string>
+    <string name="feed_key_not_saved">The phone couldn\'t save the key. Try again.</string>
+    <string name="feed_problem_title">Alerts from %1$s aren\'t working</string>
+    <string name="feed_no_key">The key is missing, so Switchyard can\'t get alerts from this site. Paste it in the site\'s settings.</string>
+    <string name="feed_key_refused">The site doesn\'t accept the key. Paste the right one in the site\'s settings. Switchyard keeps trying, in case it changes on the site.</string>
+    <string name="feed_not_set_up">There are no alerts at that address. Check the alerts address, and whether alerts are switched on at the site itself.</string>
+    <string name="feed_newer">The site sends its alerts in a newer form than this version knows. Update Switchyard.</string>
+    <string name="feed_not_one">Something else answered at the alerts address, so this check changes nothing. Check the address. Away from home, it can be somebody else\'s device.</string>
+    <string name="feed_silent">The alerts address didn\'t answer.</string>
+    <string name="feed_no_reading">The site answers, but it has no fresh reading right now.</string>
+    <string name="feed_says">The site says: %1$s.</string>
+    <string name="feed_level_ok">all is well</string>
+    <string name="feed_level_watch">something to keep an eye on</string>
+    <string name="feed_level_needs">it needs you</string>
+    <string name="feed_needs_none">Nothing needs you.</string>
+    <plurals name="feed_needs">
+        <item quantity="one">%1$d thing needs you.</item>
+        <item quantity="other">%1$d things need you.</item>
+    </plurals>
+    <string name="feed_read_at">Its reading is from %1$s.</string>
+
     <!-- Alerts, as notifications -->
     <string name="channel_printer">Printer alerts</string>
     <string name="channel_down">Sites that stop answering</string>
+    <string name="channel_feed">Alerts from sites</string>
+    <string name="channel_daily">Daily messages from sites</string>
+    <string name="feed_item_title">%1$s: %2$s</string>
+    <string name="feed_more_title">%1$s: more alerts</string>
+    <plurals name="feed_more">
+        <item quantity="one">And %1$d more thing needs you.</item>
+        <item quantity="other">And %1$d more things need you.</item>
+    </plurals>
+    <string name="feed_stale_title">%1$s has no fresh reading</string>
+    <string name="feed_stale_text">It answers, but for about an hour it has had nothing new to tell, so its alerts may be out of date.</string>
     <string name="alert_down_title">%1$s stopped answering</string>
     <string name="alert_down_text">Two checks in a row got no answer.</string>
     <string name="alert_back_title">%1$s is back</string>
@@ -198,10 +240,10 @@
     <string name="import_replace">Replace</string>
     <string name="import_done">Your list is up to date</string>
     <string name="logins_label">Saved logins</string>
-    <string name="logins_intro">Logins you typed into a pop-up box and chose to remember. They are kept encrypted on this phone.</string>
+    <string name="logins_intro">Logins you typed into a pop-up box and chose to remember. They are kept encrypted on this phone, and so are the keys for alerts from sites.</string>
     <string name="forget_logins">Forget all saved logins</string>
     <string name="forget_all_title">Forget all saved logins?</string>
-    <string name="forget_all_text">Sites with a pop-up login will ask for your username and password again.</string>
+    <string name="forget_all_text">Sites with a pop-up login will ask for your username and password again. Keys for alerts from sites are removed too, so those alerts stop until you paste the key again.</string>
     <string name="forget">Forget</string>
     <string name="forget_none">There are no saved logins</string>
 

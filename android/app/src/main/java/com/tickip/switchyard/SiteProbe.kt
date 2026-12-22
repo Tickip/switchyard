@@ -47,26 +47,50 @@ class SiteProbe(
 
     private class Answer(val code: Int, val headers: Map<String?, List<String>>, val body: String?)
 
-    /** Tries all of [sites] (id to address), several at a time; each gets an answer within [totalMs] or counts as silent. */
-    fun all(sites: Map<String, String>, printers: Map<String, PrinterJob> = emptyMap()): Map<String, Probe> {
+    /** Tries all of [sites] (id to address); each gets an answer within [totalMs] or counts as silent. */
+    fun all(sites: Map<String, String>, printers: Map<String, PrinterJob> = emptyMap()): Map<String, Probe> =
+        each(sites) { id, url -> one(url, printers[id]) }.mapValues { it.value ?: Probe(Seen(Life.SILENT, null)) }
+
+    /** Asks each site (id to alerts address and key) for its own alerts; null for no answer. */
+    fun feeds(sites: Map<String, Pair<String, String>>): Map<String, FeedAnswer?> = each(sites) { _, (url, key) -> feed(url, key) }
+
+    /** Several at a time; null for the ones that take too long. */
+    private fun <A, B> each(sites: Map<String, A>, work: (String, A) -> B?): Map<String, B?> {
+        if (sites.isEmpty()) return emptyMap()
         val pool = Executors.newFixedThreadPool(THREADS) { Thread(it, "check").apply { isDaemon = true } }
         try {
             // In groups, so that the time one waits for its turn isn't held against it.
             return sites.entries.chunked(THREADS).flatMap { group ->
                 val end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(totalMs)
-                group.map { (id, url) -> id to pool.submit(Callable { one(url, printers[id]) }) }.map { (id, future) ->
+                group.map { (id, about) -> id to pool.submit(Callable { work(id, about) }) }.map { (id, future) ->
                     id to try {
                         future.get(end - System.nanoTime(), TimeUnit.NANOSECONDS)
                     } catch (_: TimeoutException) {
-                        Probe(Seen(Life.SILENT, null))
+                        null
                     } catch (_: ExecutionException) {
-                        Probe(Seen(Life.SILENT, null))
+                        null
                     }
                 }
             }.toMap()
         } finally {
             pool.shutdownNow()
         }
+    }
+
+    /** The site's own alerts. No other trouble than the four answers it can give means anything. */
+    fun feed(url: String, key: String): FeedAnswer? = try {
+        val answer = get(url.substringBefore('#'), null, key)
+        when (answer.code) {
+            200 -> answer.body?.let { Feed.read(it) } ?: FeedAnswer.NotFeed
+            401 -> FeedAnswer.KeyRefused
+            404 -> FeedAnswer.NotSetUp
+            503 -> FeedAnswer.NoReading
+            else -> FeedAnswer.NotFeed
+        }
+    } catch (_: IOException) {
+        null
+    } catch (_: RuntimeException) {
+        null // Not passed on: its message could hold the key.
     }
 
     fun one(url: String, printer: PrinterJob?): Probe {
@@ -123,7 +147,7 @@ class SiteProbe(
     }
 
     /** One request. The body is there only for a 200, when wanted, and when it isn't far too long. */
-    private fun get(url: String, authorization: String?, wantBody: Boolean = true): Answer {
+    private fun get(url: String, authorization: String?, alertsKey: String? = null, wantBody: Boolean = true): Answer {
         val conn = URL(url).openConnection() as HttpURLConnection
         try {
             conn.instanceFollowRedirects = false
@@ -134,6 +158,7 @@ class SiteProbe(
             conn.setRequestProperty("Accept-Encoding", "identity")
             conn.setRequestProperty("Connection", "close")
             authorization?.let { conn.setRequestProperty("Authorization", it) }
+            alertsKey?.let { conn.setRequestProperty("X-Alerts-Key", it) }
             val code = conn.responseCode
             if (code < 100) throw IOException("not HTTP")
             return Answer(code, conn.headerFields, if (wantBody && code == 200) read(conn) else null)

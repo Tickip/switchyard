@@ -17,6 +17,9 @@ object HomeScreen {
     const val ACTION_OPEN_SITE = "com.tickip.switchyard.OPEN_SITE"
     const val EXTRA_SITE_ID = "site_id"
 
+    /** With an alert of the site's own: which one. The app looks up what it stored for it; this is never an address. */
+    const val EXTRA_ITEM_ID = "item_id"
+
     private const val PREFIX = "site-"
 
     /** Android shows its own box to confirm and place the icon. */

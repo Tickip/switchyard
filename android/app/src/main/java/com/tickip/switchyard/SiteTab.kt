@@ -120,6 +120,23 @@ class SiteTab(private val activity: Activity, var site: Site, private val prefs:
         web.loadUrl(url)
     }
 
+    /** Shows [url] as it is now, also when this page is open already, or open at another "#" part. */
+    fun loadFresh(url: String) {
+        startAfresh(loads = true)
+        requested = url
+        if (web.url == null) return web.loadUrl(url)
+        var answered = false
+        fun load() {
+            if (answered || closed) return
+            answered = true
+            web.loadUrl(url)
+        }
+        // Only the browser knows whether two addresses are the same page, and loading one that
+        // differs after the "#" would only scroll.
+        web.evaluateJavascript(freshJs(url)) { if (it == "true") answered = true else load() }
+        web.postDelayed(::load, 1_500) // A page that hangs doesn't answer.
+    }
+
     fun reload() {
         val again = problem?.url ?: web.url?.takeIf { it != "about:blank" } ?: prefs.lastPage(site)
         startAfresh(loads = true)
@@ -527,6 +544,18 @@ class SiteTab(private val activity: Activity, var site: Site, private val prefs:
     private companion object {
         const val BLOB_MAX = 20 * 1024 * 1024
         const val BLOB_PIECE = 1024 * 1024
+
+        fun freshJs(url: String) = """
+            (function (to) {
+              try {
+                var u = new URL(to);
+                if (u.href.split('#')[0] !== location.href.split('#')[0]) return false;
+                history.replaceState(null, '', u.href);
+                location.reload();
+                return true;
+              } catch (err) { return false; }
+            })(${JSONObject.quote(url)})
+        """.trimIndent()
 
         /**
          * True when the page, or a scrolling part of it under the finger, is not at its top.

@@ -112,6 +112,7 @@ object SiteChanges {
         if (left.isNotEmpty()) LoginStore(activity).forget { scope -> left.any { scope.isFor(it) } && sites.none { scope.isFor(it.url) } }
         Profiles.removeUnused(prefs.sites)
         HomeScreen.listChanged(activity, sites)
+        FeedKeys(activity).keepOnly(sites)
         Alerts.listChanged(activity, sites)
     }
 }

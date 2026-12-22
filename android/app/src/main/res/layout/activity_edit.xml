@@ -136,6 +136,72 @@
             android:textColor="@color/error"
             android:visibility="gone" />
 
+        <Switch
+            android:id="@+id/alert_feed"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:text="@string/alert_feed_label"
+            android:textColor="@color/text"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            style="@style/Hint"
+            android:text="@string/alert_feed_intro" />
+
+        <LinearLayout
+            android:id="@+id/feed"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                style="@style/Label"
+                android:labelFor="@id/feed_address"
+                android:text="@string/feed_address_label" />
+
+            <EditText
+                android:id="@+id/feed_address"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="@string/feed_address_hint"
+                android:importantForAutofill="no"
+                android:imeOptions="actionNext"
+                android:inputType="textUri"
+                android:maxLines="1" />
+
+            <TextView
+                style="@style/Label"
+                android:labelFor="@id/feed_key"
+                android:text="@string/feed_key_label" />
+
+            <TextView
+                style="@style/Hint"
+                android:text="@string/feed_key_intro" />
+
+            <!-- Not kept when the phone is turned: that would leave the key outside its safe place. -->
+            <EditText
+                android:id="@+id/feed_key"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="@string/feed_key_hint"
+                android:importantForAutofill="no"
+                android:imeOptions="actionDone|flagNoPersonalizedLearning"
+                android:inputType="textPassword"
+                android:maxLines="1"
+                android:saveEnabled="false" />
+
+            <TextView
+                android:id="@+id/feed_missing"
+                style="@style/Hint"
+                android:text="@string/feed_no_key"
+                android:textColor="@color/error"
+                android:visibility="gone" />
+        </LinearLayout>
+
         <LinearLayout
             android:id="@+id/alerts"
             android:layout_width="match_parent"

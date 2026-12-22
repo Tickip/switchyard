@@ -38,6 +38,19 @@ class SiteFileTest {
         assertFalse((file("""[{"address":"192.0.2.9","alertDown":"true"}]""") as Parsed.Ok).sites.single().hasAlerts)
     }
 
+    @Test fun alertsAddressStaysOnTheSite() {
+        val on = b.copy(alertFeed = true, feedUrl = "http://192.0.2.11:81/alerts")
+        assertEquals(listOf(on), SiteFile.decode(SiteFile.encode(listOf(on))))
+        assertEquals(listOf(on.copy(id = "new-1")), (import(SiteFile.export(listOf(on))) as Parsed.Ok).sites)
+        for (bad in listOf("http://192.0.2.12/alerts", "http://192.0.2.11/alerts", "//192.0.2.12/x", "javascript:alert(1)", "http://a@192.0.2.11:81/x")) {
+            val site = (file("""[{"address":"192.0.2.11:81","alertSite":true,"alertsAddress":"$bad"}]""") as Parsed.Ok).sites.single()
+            assertTrue(bad, site.feedUrl == null || Address.sameOrigin(site.feedUrl, site.url))
+            assertEquals(bad, site.feedUrl != null, site.alertFeed)
+        }
+        // On without an address is no use.
+        assertFalse((file("""[{"address":"192.0.2.9","alertSite":true}]""") as Parsed.Ok).sites.single().hasAlerts)
+    }
+
     @Test fun exportComesBackWithNewIds() {
         val text = SiteFile.export(listOf(a, b))
         assertFalse(text.contains("id-a"))

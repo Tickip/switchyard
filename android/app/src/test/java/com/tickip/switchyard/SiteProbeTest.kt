@@ -14,51 +14,21 @@ import kotlin.concurrent.thread
 
 /** The requests, against a small fake printer on this computer. */
 class SiteProbeTest {
-    private class Fake(val answer: (path: String, headers: Map<String, String>) -> String) {
-        val socket = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
-        val url = "http://127.0.0.1:${socket.localPort}/"
-        val requests: MutableList<Pair<String, Map<String, String>>> = Collections.synchronizedList(mutableListOf())
-
-        init {
-            thread(isDaemon = true) {
-                while (!socket.isClosed) {
-                    val client = try { socket.accept() } catch (_: Exception) { break }
-                    thread(isDaemon = true) {
-                        try {
-                            client.use {
-                                val lines = generateSequence(it.getInputStream().bufferedReader()::readLine).takeWhile { l -> l.isNotEmpty() }.toList()
-                                val path = lines.first().split(' ')[1]
-                                val headers = lines.drop(1).associate { l -> l.substringBefore(':').lowercase() to l.substringAfter(':').trim() }
-                                requests += path to headers
-                                it.getOutputStream().apply { write(answer(path, headers).toByteArray()); flush() }
-                            }
-                        } catch (_: Exception) {
-                            // The app hung up.
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     private val fakes = mutableListOf<Fake>()
     private fun fake(answer: (String, Map<String, String>) -> String) = Fake(answer).also { fakes += it }
     @After fun close() = fakes.forEach { it.socket.close() }
-
-    private fun ok(body: String) = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body"
-    private fun code(n: Int, vararg headers: String) = "HTTP/1.1 $n X\r\n${headers.joinToString("") { "$it\r\n" }}Content-Length: 0\r\nConnection: close\r\n\r\n"
 
     private val status = """{"job":{"id":7,"progress":12.0},"printer":{"state":"PRINTING"}}"""
     private val job = """{"file":{"display_name":"benchy.gcode"},"id":7}"""
     private val right = Login("maker", "pass \"word\"")
 
     /** A printer as PrusaLink guards it: Digest without qop. */
-    private fun printer(answers: (String) -> String = { if (it == SiteProbe.JOB) ok(job) else ok(status) }) = fake { path, headers ->
+    private fun printer(answers: (String) -> String = { if (it == SiteProbe.JOB) httpOk(job) else httpOk(status) }) = fake { path, headers ->
         val auth = headers["authorization"]
         val nonce = "00ab"
         val challenge = HttpAuth.Challenge("digest", mapOf("realm" to "Printer API", "nonce" to nonce))
         if (auth == HttpAuth.answer(challenge, right, "GET", path, "")) answers(path)
-        else code(401, "WWW-Authenticate: Digest realm=\"Printer API\", nonce=\"$nonce\", stale=\"false\"")
+        else httpCode(401, "WWW-Authenticate: Digest realm=\"Printer API\", nonce=\"$nonce\", stale=\"false\"")
     }
 
     private val asked = Collections.synchronizedList(mutableListOf<LoginScope>())
@@ -69,7 +39,7 @@ class SiteProbeTest {
 
     @Test fun anyAnswerIsAlive() {
         for (n in listOf(200, 204, 302, 401, 403, 404, 500, 503)) {
-            val f = fake { _, _ -> code(n, "Location: http://192.0.2.1/", "WWW-Authenticate: Basic realm=\"x\"", "Set-Cookie: a=b") }
+            val f = fake { _, _ -> httpCode(n, "Location: http://192.0.2.1/", "WWW-Authenticate: Basic realm=\"x\"", "Set-Cookie: a=b") }
             assertEquals("$n", Life.ANSWERS, probe().one(f.url + "start?x=1#part", null).seen.life)
             // One plain request: no redirect followed, no login, no cookie, no "#".
             assertEquals(listOf("/start?x=1"), f.requests.map { it.first })
@@ -104,8 +74,8 @@ class SiteProbeTest {
     }
 
     @Test fun troubleWithTheNameIsNoTrouble() {
-        for (bad in listOf(code(204), code(404), ok("<html>"), "")) {
-            val f = printer { if (it == SiteProbe.JOB) bad else ok(status) }
+        for (bad in listOf(httpCode(204), httpCode(404), httpOk("<html>"), "")) {
+            val f = printer { if (it == SiteProbe.JOB) bad else httpOk(status) }
             val answer = probe().one(f.url, fresh())
             assertEquals(PrinterState.PRINTING, (answer.printer as PrinterAnswer.Status).status.state)
         }
@@ -132,11 +102,11 @@ class SiteProbeTest {
     }
 
     @Test fun neverSendsAReadableLoginOrFollowsARedirect() {
-        val basic = fake { _, _ -> code(401, "WWW-Authenticate: Basic realm=\"Printer API\"") }
+        val basic = fake { _, _ -> httpCode(401, "WWW-Authenticate: Basic realm=\"Printer API\"") }
         assertEquals(PrinterAnswer.NotPrinter, probe().one(basic.url, fresh()).printer)
         assertEquals(1, basic.requests.size)
         val other = printer()
-        val redirect = fake { path, _ -> code(302, "Location: ${other.url.dropLast(1)}$path") }
+        val redirect = fake { path, _ -> httpCode(302, "Location: ${other.url.dropLast(1)}$path") }
         assertEquals(PrinterAnswer.NotPrinter, probe().one(redirect.url, fresh()).printer)
         assertTrue(other.requests.isEmpty())
         assertTrue(asked.isEmpty())
@@ -144,20 +114,20 @@ class SiteProbeTest {
 
     @Test fun malformedAndHugeAnswers() {
         for (body in listOf("", "<html></html>", "[1,2]", "{\"printer\":", "[".repeat(50_000))) {
-            val answer = probe().one(printer { ok(body) }.url, fresh())
+            val answer = probe().one(printer { httpOk(body) }.url, fresh())
             assertEquals(Life.ANSWERS, answer.seen.life)
             assertEquals(PrinterAnswer.NotPrinter, answer.printer)
         }
         val huge = "{\"pad\":\"" + "x".repeat(5_000_000) + "\",\"printer\":{\"state\":\"FINISHED\"}}"
-        assertEquals(PrinterAnswer.NotPrinter, probe().one(printer { ok(huge) }.url, fresh()).printer)
+        assertEquals(PrinterAnswer.NotPrinter, probe().one(printer { httpOk(huge) }.url, fresh()).printer)
         // Not even HTTP, or cut off halfway: no conclusion about a print.
         assertNull(probe().one(fake { _, _ -> "!!!!!!!!!!!!\r\n\r\n" }.url, fresh()).printer.takeIf { it is PrinterAnswer.Status })
-        assertFalse(probe().one(printer { ok(status).dropLast(9) }.url, fresh()).printer is PrinterAnswer.Status)
+        assertFalse(probe().one(printer { httpOk(status).dropLast(9) }.url, fresh()).printer is PrinterAnswer.Status)
     }
 
     @Test fun oneSlowSiteDoesNotHoldUpTheRest() {
-        val fine = fake { _, _ -> code(200) }
-        val slow = fake { _, _ -> Thread.sleep(8000); code(200) }
+        val fine = fake { _, _ -> httpCode(200) }
+        val slow = fake { _, _ -> Thread.sleep(8000); httpCode(200) }
         val start = System.nanoTime()
         val found = probe(timeoutMs = 20_000, totalMs = 1000).all(mapOf("slow" to slow.url, "a" to fine.url, "b" to fine.url))
         assertTrue((System.nanoTime() - start) / 1_000_000 < 5000)
@@ -165,7 +135,7 @@ class SiteProbeTest {
     }
 
     @Test fun manySitesAllGetAnAnswer() {
-        val f = fake { _, _ -> code(200) }
+        val f = fake { _, _ -> httpCode(200) }
         val found = probe().all((1..20).associate { "$it" to f.url })
         assertEquals(20, found.size)
         assertTrue(found.values.all { it.seen.life == Life.ANSWERS && it.printer == null })

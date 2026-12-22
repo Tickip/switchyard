@@ -16,8 +16,11 @@ data class Site(
     val alertDown: Boolean = false,
     /** Tell the user about prints; for PrusaLink printers. */
     val alertPrinter: Boolean = false,
+    /** Show the alerts that the site offers itself at [feedUrl], which is on its own origin. */
+    val alertFeed: Boolean = false,
+    val feedUrl: String? = null,
 ) {
-    val hasAlerts: Boolean get() = alertDown || alertPrinter
+    val hasAlerts: Boolean get() = alertDown || alertPrinter || alertFeed
 
     /** The first letter or digit of the name, for the icon. */
     val letter: String

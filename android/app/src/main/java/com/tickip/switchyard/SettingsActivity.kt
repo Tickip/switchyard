@@ -136,13 +136,15 @@ class SettingsActivity : Activity() {
 
     private fun setUpForget() {
         val logins = LoginStore(this)
+        val keys = FeedKeys(this)
         findViewById<Button>(R.id.forget_logins).setOnClickListener {
-            if (!logins.hasAny()) return@setOnClickListener toast(R.string.forget_none)
+            if (!logins.hasAny() && keys.isEmpty) return@setOnClickListener toast(R.string.forget_none)
             AlertDialog.Builder(this)
                 .setTitle(R.string.forget_all_title)
                 .setMessage(R.string.forget_all_text)
                 .setPositiveButton(R.string.forget) { _, _ ->
                     logins.forget()
+                    keys.forgetAll()
                     toast(R.string.login_forgotten)
                 }
                 .setNegativeButton(R.string.cancel, null)

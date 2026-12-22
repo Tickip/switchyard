@@ -1,16 +1,9 @@
 package com.tickip.switchyard
 
 import android.content.Context
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import android.webkit.WebViewDatabase
+import org.json.JSONException
 import org.json.JSONObject
-import java.security.KeyStore
-import java.util.Base64
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 
 /**
  * Logins typed into pop-up login boxes. Remembered ones are encrypted with a key that
@@ -45,17 +38,10 @@ class LoginStore(context: Context) {
             sp.edit().remove(key).apply()
             return true
         }
-        return try {
-            val cipher = Cipher.getInstance(TRANSFORM).apply { init(Cipher.ENCRYPT_MODE, key()) }
-            cipher.updateAAD(key.toByteArray())
-            val text = JSONObject().put("u", login.user).put("p", login.password).toString()
-            val bytes = cipher.iv + cipher.doFinal(text.toByteArray())
-            sp.edit().putString(key, Base64.getEncoder().encodeToString(bytes)).apply()
-            true
-        } catch (_: Exception) {
-            sp.edit().remove(key).apply()
-            false
-        }
+        val text = JSONObject().put("u", login.user).put("p", login.password).toString()
+        val sealed = Vault.seal(key, text)
+        sp.edit().apply { if (sealed != null) putString(key, sealed) else remove(key) }.apply()
+        return sealed != null
     }
 
     /** The site turned this login down: it isn't sent again until a new one is typed. */
@@ -79,40 +65,15 @@ class LoginStore(context: Context) {
 
     private fun remembered(scope: LoginScope): Login? {
         val key = scope.encode()
-        val stored = sp.getString(key, null) ?: return null
+        val text = sp.getString(key, null)?.let { Vault.open(key, it) } ?: return null // Unreadable: ask again.
         return try {
-            val bytes = Base64.getDecoder().decode(stored)
-            val cipher = Cipher.getInstance(TRANSFORM)
-                .apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, IV_BYTES)) }
-            cipher.updateAAD(key.toByteArray())
-            val o = JSONObject(String(cipher.doFinal(bytes, IV_BYTES, bytes.size - IV_BYTES)))
-            Login(o.getString("u"), o.getString("p"))
-        } catch (_: Exception) {
-            null // Unreadable (the phone's keys were reset, say): ask again.
-        }
-    }
-
-    private fun key(): SecretKey {
-        val store = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE).run {
-            init(
-                KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                    .setKeySize(256)
-                    .build(),
-            )
-            generateKey()
+            JSONObject(text).run { Login(getString("u"), getString("p")) }
+        } catch (_: JSONException) {
+            null
         }
     }
 
     private companion object {
-        const val KEYSTORE = "AndroidKeyStore"
-        const val ALIAS = "switchyard_logins"
-        const val TRANSFORM = "AES/GCM/NoPadding"
-        const val IV_BYTES = 12
-
         // Shared by every screen of the running app; also the lock for both.
         val session = mutableMapOf<LoginScope, Login>()
         val refused = mutableSetOf<LoginScope>()

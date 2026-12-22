@@ -61,6 +61,9 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     /** History of sites that are not loaded any more; kept in memory only. */
     private var dropped = SavedPages<Bundle>()
     private var shown: SiteTab? = null
+
+    /** A site and the page to open there, from a tapped alert; for the next [catchUp]. */
+    private var wanted: Pair<String, String>? = null
     private var appNotice: AlertDialog? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var onScreen = false
@@ -109,14 +112,16 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         takeIntent(intent)
     }
 
-    /** Only a site's id is read from outside; an address never is. onResume follows and opens the site. */
+    /** Only a site's id, and that of an alert stored for it, is read from outside; an address never is. onResume follows and opens the site. */
     private fun takeIntent(intent: Intent?) {
         if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         when (intent.action) {
             HomeScreen.ACTION_OPEN_SITE -> {
                 val site = prefs.site(intent.getStringExtra(HomeScreen.EXTRA_SITE_ID))
-                if (site != null) prefs.currentId = site.id
-                else Toast.makeText(this, R.string.site_gone, Toast.LENGTH_LONG).show()
+                if (site != null) {
+                    prefs.currentId = site.id
+                    wanted = Alerts.opened(this, site, intent.getStringExtra(HomeScreen.EXTRA_ITEM_ID))?.let { site.id to it }
+                } else Toast.makeText(this, R.string.site_gone, Toast.LENGTH_LONG).show()
                 picker.hide()
                 links.hide()
             }
@@ -135,6 +140,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         updater.onResume()
         tellAboutSharedStorage()
         tellAboutPrinterLogin()
+        tellAboutFeed()
     }
 
     override fun onPause() {
@@ -200,11 +206,13 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         if (gone) Profiles.removeUnused(sites)
         dropped.keepOnly(sites)
         val target = sites.firstOrNull { it.id == prefs.currentId } ?: sites.firstOrNull()
-        if (target == null) render() else if (shown?.site?.id != target.id) open(target) else render()
+        val page = wanted?.takeIf { it.first == target?.id }?.second
+        wanted = null
+        if (target == null) render() else if (page != null) open(target, page, fresh = true) else if (shown?.site?.id != target.id) open(target) else render()
     }
 
-    /** Puts [site] on screen where it was left, or at [url]; [empty] loads nothing yet. */
-    private fun open(site: Site, url: String? = null, empty: Boolean = false) {
+    /** Puts [site] on screen where it was left, or at [url], loaded anew if [fresh]; [empty] loads nothing yet. */
+    private fun open(site: Site, url: String? = null, fresh: Boolean = false, empty: Boolean = false) {
         val known = tabs[site.id]
         val tab = known ?: SiteTab(this, site, prefs, this).also {
             tabs[site.id] = it
@@ -227,7 +235,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         val state = dropped.take(site)
         when {
             empty -> Unit
-            url != null -> tab.load(url)
+            url != null -> if (fresh) tab.loadFresh(url) else tab.load(url)
             known == null -> if (state == null || !tab.restore(state)) tab.load(prefs.lastPage(site))
             // It couldn't be reached last time; it may be back.
             tab.problem is Problem.Unreachable -> tab.reload()
@@ -335,9 +343,10 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     }
 
     private fun useNewAddress(site: Site, address: String) {
-        val login = (Address.loginPage(Address.parse(site.loginUrl)?.let { it.path + (it.query?.let { q -> "?$q" } ?: "") } ?: "", address)
+        fun moved(page: String?) = (Address.loginPage(Address.parse(page)?.let { it.path + (it.query?.let { q -> "?$q" } ?: "") } ?: "", address)
             as? Address.LoginPage.Ok)?.url
-        SiteChanges.listChanged(this, prefs, SiteList.put(prefs.sites, site.copy(url = address, loginUrl = login)))
+        val new = site.copy(url = address, loginUrl = moved(site.loginUrl), feedUrl = moved(site.feedUrl))
+        SiteChanges.listChanged(this, prefs, SiteList.put(prefs.sites, new))
         catchUp()
     }
 
@@ -393,6 +402,24 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
             .setTitle(getString(R.string.printer_login_title, site.name))
             .setMessage(if (refused) R.string.printer_login_refused else R.string.printer_login_missing)
             .setPositiveButton(R.string.printer_login_open) { _, _ -> prefs.site(site.id)?.let { open(it) } }
+            .setNegativeButton(R.string.close, null)
+            .show()
+    }
+
+    /** Once per change: a site's own alerts can't work like this. Its settings keep saying it. */
+    private fun tellAboutFeed() {
+        if (links.isUp || prompter.isUp || appNotice?.isShowing == true) return
+        val (site, problem) = Alerts.takeFeedProblem(this) ?: return
+        appNotice = AlertDialog.Builder(this)
+            .setTitle(getString(R.string.feed_problem_title, site.name))
+            .setMessage(
+                when (problem) {
+                    FeedCheck.Result.KEY_REFUSED -> R.string.feed_key_refused
+                    FeedCheck.Result.NOT_SET_UP -> R.string.feed_not_set_up
+                    else -> R.string.feed_no_key
+                },
+            )
+            .setPositiveButton(R.string.edit_site) { _, _ -> edit(site) }
             .setNegativeButton(R.string.close, null)
             .show()
     }
