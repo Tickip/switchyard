@@ -1,0 +1,236 @@
+package com.tickip.switchyard
+
+import android.annotation.SuppressLint
+import android.content.ContentValues
+import android.content.Context
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import android.util.Base64
+import android.webkit.CookieManager
+import android.webkit.MimeTypeMap
+import java.io.IOException
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import javax.net.ssl.SSLException
+
+/**
+ * Saves files to the phone's Downloads folder.
+ *
+ * The app fetches them itself instead of using Android's download manager, because that
+ * one can't answer a pop-up login, doesn't trust certificates the user installed, and
+ * would save a login page as if it were the file. The price: a download stops if Android
+ * closes the app. Main thread, except where noted.
+ */
+object Downloads {
+    interface Listener {
+        /** [text] is null when nothing is downloading any more. */
+        fun onDownloadProgress(text: String?)
+        fun onDownloadResult(text: String, ok: Boolean)
+    }
+
+    private class Job(val name: String) {
+        val cancelled = AtomicBoolean(false)
+        var percent = -1
+    }
+
+    /** An outcome to tell the user about, as a string resource and what to fill in after the name. */
+    private class Failure(val messageRes: Int, vararg val args: Any) : Exception()
+    private class Cancelled : Exception()
+
+    private const val CONNECT_MS = 15_000
+    private const val READ_MS = 60_000
+    private const val MAX_REDIRECTS = 10
+
+    private val main = Handler(Looper.getMainLooper())
+    private val jobs = mutableListOf<Job>()
+    private val unseen = mutableListOf<Pair<String, Boolean>>()
+    @SuppressLint("StaticFieldLeak") // The application context, which lives as long as this does.
+    private lateinit var app: Context
+
+    var listener: Listener? = null
+        set(value) {
+            field = value
+            if (value == null) return
+            if (jobs.isNotEmpty()) report()
+            unseen.forEach { value.onDownloadResult(it.first, it.second) }
+            unseen.clear()
+        }
+
+    fun cancelAll() = jobs.forEach { it.cancelled.set(true) }
+
+    fun start(context: Context, url: String, userAgent: String?, contentDisposition: String?, mimeType: String?) {
+        val name = DownloadRules.fileName(url, contentDisposition, extension(mimeType))
+        val logins = LoginStore(context)
+        run(context, name) { job -> fetch(job, url, userAgent, mimeType, logins) }
+    }
+
+    /** Files the page made itself, handed over as a data: address. */
+    fun saveDataUrl(context: Context, dataUrl: String, mimeType: String?) {
+        val meta = dataUrl.substringBefore(',').removePrefix("data:")
+        val type = mimeType?.ifEmpty { null } ?: meta.substringBefore(';')
+        val name = DownloadRules.fileName("", null, extension(type))
+        run(context, name) { job ->
+            val payload = dataUrl.substringAfter(',', "")
+            val bytes = try {
+                if (meta.endsWith(";base64", true)) Base64.decode(Uri.decode(payload), Base64.DEFAULT) else Uri.decode(payload).toByteArray()
+            } catch (_: IllegalArgumentException) {
+                throw Failure(R.string.download_failed)
+            }
+            bytes.inputStream().use { write(job, it, bytes.size.toLong()) }
+        }
+    }
+
+    // ── running one ──────────────────────────────────────────────────
+
+    private fun run(context: Context, name: String, work: (Job) -> Unit) {
+        app = context.applicationContext
+        val job = Job(name)
+        jobs += job
+        report()
+        Thread {
+            val failure = try {
+                work(job)
+                null
+            } catch (e: Exception) {
+                e
+            }
+            main.post { finish(job, failure) }
+        }.apply { isDaemon = true; this.name = "download" }.start()
+    }
+
+    private fun finish(job: Job, failure: Exception?) {
+        jobs -= job
+        report()
+        val text = when (failure) {
+            null -> app.getString(R.string.download_done, job.name)
+            is Cancelled -> return
+            is Failure -> app.getString(failure.messageRes, job.name, *failure.args)
+            is SSLException -> app.getString(R.string.download_certificate, job.name)
+            else -> app.getString(R.string.download_failed, job.name)
+        }
+        val l = listener
+        if (l != null) l.onDownloadResult(text, failure == null) else unseen += text to (failure == null)
+    }
+
+    private fun report() {
+        val one = jobs.singleOrNull()
+        listener?.onDownloadProgress(
+            when {
+                jobs.isEmpty() -> null
+                one == null -> app.resources.getQuantityString(R.plurals.downloads_running, jobs.size, jobs.size)
+                one.percent < 0 -> app.getString(R.string.download_running, one.name)
+                else -> app.getString(R.string.download_running_percent, one.name, one.percent)
+            },
+        )
+    }
+
+    // ── on the download thread ───────────────────────────────────────
+
+    /** Follows redirects by hand, so each address gets only its own cookies and its own login. */
+    private fun fetch(job: Job, start: String, userAgent: String?, expectedType: String?, logins: LoginStore) {
+        var url = start
+        repeat(MAX_REDIRECTS + 1) {
+            var conn = open(url, userAgent, null)
+            try {
+                if (conn.responseCode == 401) {
+                    val auth = authorization(conn, url, logins) ?: throw Failure(R.string.download_login)
+                    conn.disconnect()
+                    conn = open(url, userAgent, auth)
+                }
+                val code = conn.responseCode
+                val next = conn.getHeaderField("Location")
+                when {
+                    code in 300..399 && next != null -> {
+                        url = URL(URL(url), next).toString()
+                        if (Address.parse(url) == null) throw Failure(R.string.download_failed)
+                    }
+                    code == 401 || code == 403 -> throw Failure(R.string.download_login)
+                    code !in 200..299 -> throw Failure(R.string.download_refused, code)
+                    DownloadRules.isUnexpectedPage(expectedType, conn.contentType, job.name) -> throw Failure(R.string.download_got_page)
+                    else -> {
+                        conn.inputStream.use { write(job, it, conn.contentLengthLong) }
+                        return
+                    }
+                }
+            } finally {
+                conn.disconnect()
+            }
+        }
+        throw Failure(R.string.download_failed)
+    }
+
+    private fun open(url: String, userAgent: String?, authorization: String?): HttpURLConnection {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.instanceFollowRedirects = false
+        conn.connectTimeout = CONNECT_MS
+        conn.readTimeout = READ_MS
+        conn.useCaches = false
+        // As it is: compressed answers would hide the size and could be cut short unnoticed.
+        conn.setRequestProperty("Accept-Encoding", "identity")
+        userAgent?.let { conn.setRequestProperty("User-Agent", it) }
+        CookieManager.getInstance().getCookie(url)?.let { conn.setRequestProperty("Cookie", it) }
+        authorization?.let { conn.setRequestProperty("Authorization", it) }
+        return conn
+    }
+
+    /** The answer to a pop-up login, only from a login typed for this very host, port and realm. */
+    private fun authorization(conn: HttpURLConnection, url: String, logins: LoginStore): String? {
+        val headers = conn.headerFields.filterKeys { it.equals("WWW-Authenticate", true) }.values.flatten()
+        val challenge = HttpAuth.pick(HttpAuth.parse(headers)) ?: return null
+        val at = Address.parse(url) ?: return null
+        val scope = LoginScope(at.host, at.port, challenge.realm)
+        if (logins.wasRefused(scope)) return null
+        val login = logins.find(scope) ?: return null
+        val cnonce = UUID.randomUUID().toString().replace("-", "")
+        return HttpAuth.answer(challenge, login, "GET", URL(url).file.ifEmpty { "/" }, cnonce)
+    }
+
+    /** Writes to Downloads; the file stays hidden until it is complete, and goes away if it never is. */
+    private fun write(job: Job, input: InputStream, total: Long) {
+        val resolver = app.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, job.name)
+            // From the name, not the site: Android would add an ending to match a different type.
+            put(MediaStore.Downloads.MIME_TYPE, typeOf(job.name))
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw Failure(R.string.download_storage)
+        var complete = false
+        try {
+            var done = 0L
+            var shown = -1
+            (resolver.openOutputStream(uri) ?: throw Failure(R.string.download_storage)).use { out ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    if (job.cancelled.get()) throw Cancelled()
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    try { out.write(buffer, 0, n) } catch (_: IOException) { throw Failure(R.string.download_storage) }
+                    done += n
+                    val percent = UpdateInstall.percent(done, total)
+                    if (percent != shown) {
+                        shown = percent
+                        main.post { job.percent = percent; if (job in jobs) report() }
+                    }
+                }
+            }
+            if (total > 0 && done != total) throw Failure(R.string.download_failed)
+            resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+            complete = true
+        } finally {
+            if (!complete) resolver.delete(uri, null, null)
+        }
+    }
+
+    private fun extension(mimeType: String?): String? =
+        mimeType?.substringBefore(';')?.trim()?.lowercase()?.takeIf { it != "application/octet-stream" }
+            ?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
+
+    private fun typeOf(name: String): String =
+        MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
+}

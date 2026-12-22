@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Light colours; the dark ones are in values-night/. -->
+    <color name="bg">#F6F7F9</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="text">#16181D</color>
+    <color name="text_dim">#5D6675</color>
+    <color name="accent">#1F5C7A</color>
+    <color name="on_accent">#FFFFFF</color>
+    <color name="error">#B42318</color>
+    <bool name="light_bars">true</bool>
+    <!-- Launcher icon only; the same in both modes. -->
+    <color name="icon_bg">#1F3A4D</color>
+    <color name="icon_line">#F3EBDD</color>
+</resources>

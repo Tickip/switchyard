@@ -1,0 +1,104 @@
+package com.tickip.switchyard
+
+import com.tickip.switchyard.SiteFile.Parsed
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SiteFileTest {
+    private val a = Site("id-a", "Router", "http://192.0.2.10/", null, pullToRefresh = false, color = 3)
+    private val b = Site("id-b", "Admin", "http://192.0.2.11:81/c/", "http://192.0.2.11:81/login", true, 1)
+    private val c = Site("id-c", "Wiki", "https://example.com/")
+    private var n = 0
+    private val newId = { "new-${++n}" }
+
+    private fun import(text: String) = SiteFile.import(text, newId)
+    private fun file(sites: String, head: String = """"app":"switchyard","format":1""") = import("""{$head,"sites":$sites}""")
+
+    @Test fun storedListComesBackTheSame() {
+        assertEquals(listOf(a, b, c), SiteFile.decode(SiteFile.encode(listOf(a, b, c))))
+        assertEquals(emptyList<Site>(), SiteFile.decode(null))
+        assertEquals(emptyList<Site>(), SiteFile.decode("broken"))
+    }
+
+    @Test fun exportComesBackWithNewIds() {
+        val text = SiteFile.export(listOf(a, b))
+        assertFalse(text.contains("id-a"))
+        val ok = import(text) as Parsed.Ok
+        assertEquals(listOf(a.copy(id = "new-1"), b.copy(id = "new-2")), ok.sites)
+        assertEquals(0, ok.skipped)
+    }
+
+    @Test fun refusesOtherFiles() {
+        assertEquals(Parsed.NotAList, import(""))
+        assertEquals(Parsed.NotAList, import("<html></html>"))
+        assertEquals(Parsed.NotAList, import("[]"))
+        assertEquals(Parsed.NotAList, import("""{"sites":[]}"""))
+        assertEquals(Parsed.NotAList, file("7"))
+        assertEquals(Parsed.NotAList, file("[]", """"app":"other","format":1"""))
+        assertEquals(Parsed.TooNew, file("[]", """"app":"switchyard","format":2"""))
+        assertEquals(Parsed.NotAList, file((0..SiteFile.MAX_SITES).joinToString(",", "[", "]") { "{}" }))
+    }
+
+    @Test fun leavesOutUnusableEntries() {
+        val ok = file(
+            """[{"name":"X","address":"javascript:alert(1)"},{"name":"F","address":"file:///etc/hosts"},
+               {"name":"U","address":"http://me:pw@192.0.2.1/"},{"name":"N"},7,{"address":5},
+               {"name":" A\u0000  b ","address":"192.0.2.9:81"},{"name":"again","address":"http://192.0.2.9:81/"}]""",
+        ) as Parsed.Ok
+        assertEquals(listOf(Site("new-1", "A b", "http://192.0.2.9:81/")).map { it.copy(id = "") }, ok.sites.map { it.copy(id = "") })
+        assertEquals(7, ok.skipped)
+    }
+
+    @Test fun strangeSettingsFallBack() {
+        val s = (file("""[{"address":"192.0.2.9","color":99,"pullToRefresh":"no","loginPage":"https://example.com/","name":null}]""") as Parsed.Ok).sites.single()
+        assertEquals("192.0.2.9", s.name)
+        assertEquals(0, s.color)
+        assertTrue(s.pullToRefresh)
+        assertEquals(null, s.loginUrl)
+    }
+
+    @Test fun planAddsOnlyNewOnes() {
+        val plan = ImportPlan(listOf(a, b), listOf(b.copy(id = "x", name = "Renamed"), c.copy(id = "y")))
+        assertEquals(1, plan.newCount)
+        assertEquals(1, plan.sameCount)
+        assertEquals(listOf(a, b, c.copy(id = "y")), plan.add())
+    }
+
+    @Test fun planReplaceKeepsIdsOfTheSameAddress() {
+        val plan = ImportPlan(listOf(a, b), listOf(c.copy(id = "y"), b.copy(id = "x", name = "Renamed")))
+        assertEquals(listOf(a), plan.removed)
+        assertEquals(listOf(c.copy(id = "y"), b.copy(name = "Renamed")), plan.replace())
+    }
+}
+
+class SiteTest {
+    private fun site(id: String, color: Int = 0, name: String = id) = Site(id, name, "http://$id/", color = color)
+
+    @Test fun letterForTheIcon() {
+        assertEquals("R", site("x", name = "router").letter)
+        assertEquals("3", site("x", name = "(3) router").letter)
+        assertEquals("Ü", site("x", name = "über").letter)
+        assertEquals("?", site("x", name = "!!").letter)
+    }
+
+    @Test fun nextColorIsTheLeastUsed() {
+        assertEquals(0, SiteList.nextColor(emptyList()))
+        assertEquals(1, SiteList.nextColor(listOf(site("a", 0), site("b", 2))))
+        assertEquals(0, SiteList.nextColor(Site.COLORS.indices.map { site("$it", it) }))
+    }
+
+    @Test fun changesToTheList() {
+        val l = listOf(site("a"), site("b"), site("c"))
+        fun ids(s: List<Site>) = s.joinToString("") { it.id }
+        assertEquals("bac", ids(SiteList.move(l, "a", 1)))
+        assertEquals("acb", ids(SiteList.move(l, "c", -1)))
+        assertEquals("abc", ids(SiteList.move(l, "a", -1)))
+        assertEquals("abc", ids(SiteList.move(l, "c", 1)))
+        assertEquals("abc", ids(SiteList.move(l, "x", 1)))
+        assertEquals("ac", ids(SiteList.remove(l, "b")))
+        assertEquals("abcd", ids(SiteList.put(l, site("d"))))
+        assertEquals("new", SiteList.put(l, site("b", name = "new"))[1].name)
+    }
+}

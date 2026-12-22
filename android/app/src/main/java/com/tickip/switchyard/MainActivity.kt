@@ -1,0 +1,516 @@
+package com.tickip.switchyard
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.ActivityManager
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.net.http.SslError
+import android.os.Bundle
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.ValueCallback
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.ProgressBar
+import android.widget.TextView
+import android.widget.Toast
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+import kotlin.math.hypot
+
+/**
+ * The sites, one on screen at a time, and the round button that swaps between them.
+ *
+ * What to show always comes from [Prefs.currentId]: other screens and home screen icons
+ * only change that (or the list), and [catchUp] brings the screen in line on resume.
+ */
+class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Listener {
+
+    companion object {
+        const val ACTION_INSTALL_UPDATE = "com.tickip.switchyard.INSTALL_UPDATE"
+
+        /** How many sites stay loaded, the one on screen included. */
+        private const val MAX_LOADED = 4
+        private const val REQUEST_FILES = 1
+    }
+
+    private lateinit var prefs: Prefs
+    private lateinit var logins: LoginStore
+    private lateinit var prompter: LoginPrompter
+    private lateinit var picker: SitePicker
+    private lateinit var updater: Updater
+    private lateinit var downloadBar: Bar
+
+    private lateinit var stage: View
+    private lateinit var swipe: SwipeRefreshLayout
+    private lateinit var pages: FrameLayout
+    private lateinit var progress: ProgressBar
+    private lateinit var switchButton: ImageButton
+    private lateinit var notice: View
+
+    private val tabs = mutableMapOf<String, SiteTab>()
+    private val recent = RecentSites(MAX_LOADED)
+
+    /** History of sites that are not loaded any more; kept in memory only. */
+    private val dropped = mutableMapOf<String, Bundle>()
+    private var shown: SiteTab? = null
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private var onScreen = false
+
+    /** True while the first touch of a gesture is being passed around. */
+    private var touchIsStarting = false
+
+    // ── life of the screen ───────────────────────────────────────────
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+        prefs = Prefs(this)
+        logins = LoginStore(this)
+        prompter = LoginPrompter(this, logins)
+        picker = SitePicker(this, prefs, this)
+        updater = Updater(this, prefs, Bar(findViewById(R.id.update_bar)))
+        downloadBar = Bar(findViewById(R.id.download_bar))
+        stage = findViewById(R.id.stage)
+        swipe = findViewById(R.id.swipe)
+        pages = findViewById(R.id.pages)
+        progress = findViewById(R.id.progress)
+        switchButton = findViewById(R.id.switch_button)
+        notice = findViewById(R.id.notice)
+        setUpSwitchButton()
+        setUpSwipe()
+
+        // Switching between dark and light rebuilds this screen. The loaded sites' history is
+        // handed over in memory; after Android closed the app, each site's last page is on file.
+        @Suppress("UNCHECKED_CAST", "DEPRECATION")
+        (lastNonConfigurationInstance as? Map<String, Bundle>)?.let { dropped.putAll(it) }
+
+        val rebuilt = savedInstanceState != null
+        updater.onCreate(rebuilt)
+        Downloads.listener = this
+        if (!rebuilt) {
+            takeIntent(intent)
+            if (prefs.sites.isEmpty()) edit(null)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        takeIntent(intent)
+    }
+
+    /** Only a site's id is read from outside; an address never is. onResume follows and opens the site. */
+    private fun takeIntent(intent: Intent?) {
+        if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        when (intent.action) {
+            HomeScreen.ACTION_OPEN_SITE -> {
+                val site = prefs.site(intent.getStringExtra(HomeScreen.EXTRA_SITE_ID))
+                if (site != null) prefs.currentId = site.id
+                else Toast.makeText(this, R.string.site_gone, Toast.LENGTH_LONG).show()
+                picker.hide()
+            }
+            ACTION_INSTALL_UPDATE -> updater.start()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        onScreen = true
+        shown?.web?.onResume()
+        catchUp()
+        updater.onResume()
+    }
+
+    override fun onPause() {
+        onScreen = false
+        shown?.web?.onPause()
+        CookieManager.getInstance().flush()
+        super.onPause()
+    }
+
+    @Deprecated("Plain Activity has no newer way to hand things to its rebuilt self")
+    override fun onRetainNonConfigurationInstance(): Any {
+        val states = HashMap(dropped)
+        tabs.forEach { (id, tab) -> tab.save()?.let { states[id] = it } }
+        return states
+    }
+
+    override fun onDestroy() {
+        updater.onDestroy()
+        if (Downloads.listener === this) Downloads.listener = null
+        downloadBar.cancelTimer()
+        picker.hide()
+        prompter.hide()
+        fileCallback?.onReceiveValue(null)
+        fileCallback = null
+        shown = null
+        tabs.values.forEach { it.close() }
+        tabs.clear()
+        super.onDestroy()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        val info = ActivityManager.MemoryInfo()
+        getSystemService(ActivityManager::class.java).getMemoryInfo(info)
+        if (MemoryRule.shouldDrop(level, info.lowMemory)) recent.trimTo(1).forEach { drop(it) }
+    }
+
+    @Deprecated("Activity back handling; targetSdk 34 still delivers it")
+    override fun onBackPressed() {
+        // At the first page: put the app in the background instead of closing it.
+        if (shown?.goBack() != true) moveTaskToBack(true)
+    }
+
+    // ── showing sites ────────────────────────────────────────────────
+
+    /** Brings the loaded sites in line with the list, then shows the one that should be on screen. */
+    private fun catchUp() {
+        val sites = prefs.sites
+        for ((id, tab) in tabs.toMap()) {
+            val site = sites.firstOrNull { it.id == id }
+            if (site == null || site.url != tab.site.url) {
+                forgetTab(id)
+                continue
+            }
+            val loginChanged = site.loginUrl != tab.site.loginUrl
+            tab.site = site
+            if (loginChanged && (tab.problem is Problem.NeedsLoginPage || tab.problem is Problem.StillLoggedOut)) tab.reload()
+        }
+        dropped.keys.retainAll(sites.map { it.id }.toSet())
+        val target = sites.firstOrNull { it.id == prefs.currentId } ?: sites.firstOrNull()
+        if (target == null) render() else if (shown?.site?.id != target.id) open(target) else render()
+    }
+
+    /** Puts [site] on screen where it was left, or at [url]; [empty] loads nothing yet. */
+    private fun open(site: Site, url: String? = null, empty: Boolean = false) {
+        val known = tabs[site.id]
+        val tab = known ?: SiteTab(this, site, prefs, this).also {
+            tabs[site.id] = it
+            pages.addView(it.web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        val before = shown
+        shown = tab
+        prefs.currentId = site.id
+        if (before !== tab) {
+            prompter.hide()
+            before?.web?.onPause()
+            before?.web?.visibility = View.GONE
+            tab.web.visibility = View.VISIBLE
+            tab.web.onResume()
+            tab.web.requestFocus()
+            swipe.isRefreshing = false
+        }
+        recent.use(site.id).forEach { drop(it) }
+        val state = dropped.remove(site.id)
+        when {
+            empty -> Unit
+            url != null -> tab.load(url)
+            known == null -> if (state == null || !tab.restore(state)) tab.load(prefs.lastPage(site))
+            // It couldn't be reached last time; it may be back.
+            tab.problem is Problem.Unreachable -> tab.reload()
+        }
+        render()
+        prompter.showNext(tab)
+    }
+
+    /** Unloads a site but remembers where it was. */
+    private fun drop(id: String) {
+        val state = tabs[id]?.save()
+        forgetTab(id)
+        if (state != null) dropped[id] = state
+    }
+
+    private fun forgetTab(id: String) {
+        dropped.remove(id)
+        recent.remove(id)
+        val tab = tabs.remove(id) ?: return
+        if (shown === tab) {
+            shown = null
+            prompter.hide()
+        }
+        pages.removeView(tab.web)
+        tab.close()
+    }
+
+    private fun render() {
+        val tab = shown
+        val problem = tab?.problem
+        progress.visibility = if (tab != null && tab.loading >= 0 && problem == null) View.VISIBLE else View.GONE
+        progress.progress = tab?.loading ?: 0
+        if (tab == null || tab.loading < 0) swipe.isRefreshing = false
+        swipe.isEnabled = tab != null && problem == null && tab.site.pullToRefresh
+        when {
+            tab == null -> showNotice(
+                getString(R.string.no_sites_title), getString(R.string.no_sites_text),
+                R.string.add_site to { edit(null) }, R.string.settings_title to { settings() },
+            )
+            problem == null -> notice.visibility = View.GONE
+            else -> showProblem(tab, problem)
+        }
+    }
+
+    private fun showProblem(tab: SiteTab, problem: Problem) {
+        val site = tab.site
+        val retry = R.string.retry to { tab.reload() }
+        val edit = R.string.edit_site to { edit(site) }
+        val list = R.string.open_list to { picker.show() }
+        val anyway = R.string.show_anyway to { tab.showPageAnyway() }
+        val address = Address.display(problem.url)
+        when (problem) {
+            is Problem.Unreachable ->
+                showNotice(getString(R.string.unreachable_title, site.name), address + "\n\n" + reason(problem), retry, edit, list)
+            is Problem.Certificate ->
+                showNotice(getString(R.string.certificate_title), getString(certificateText(problem.error), site.name, address), retry, edit, list)
+            is Problem.NeedsLoginPage ->
+                showNotice(getString(R.string.needs_login_title), getString(R.string.needs_login_text, site.name), edit, retry, anyway, list)
+            is Problem.StillLoggedOut ->
+                showNotice(
+                    getString(R.string.logged_out_title, site.name), getString(R.string.logged_out_text),
+                    R.string.open_login_page to { tab.openLoginPage() }, edit, anyway, list,
+                )
+            is Problem.LoginCancelled ->
+                showNotice(getString(R.string.login_cancelled_title, site.name), getString(R.string.login_cancelled_text), R.string.log_in to { tab.reload() }, anyway, edit, list)
+            is Problem.Moved ->
+                showNotice(
+                    getString(R.string.moved_title), getString(R.string.moved_text, site.name, problem.newAddress),
+                    R.string.moved_use to { useNewAddress(site, problem.newAddress) }, edit, list,
+                )
+            is Problem.Crashed ->
+                showNotice(getString(R.string.crashed_title), getString(R.string.crashed_text, site.name), retry, edit, list)
+        }
+    }
+
+    /** A full-screen message with up to four buttons, the first one being the likely choice. */
+    private fun showNotice(title: String, text: String, vararg choices: Pair<Int, () -> Any?>) {
+        notice.findViewById<TextView>(R.id.notice_title).text = title
+        notice.findViewById<TextView>(R.id.notice_text).text = text
+        val buttons = listOf(R.id.notice_1, R.id.notice_2, R.id.notice_3, R.id.notice_4).map { notice.findViewById<Button>(it) }
+        buttons.forEachIndexed { i, button ->
+            val choice = choices.getOrNull(i)
+            button.visibility = if (choice == null) View.GONE else View.VISIBLE
+            if (choice != null) {
+                button.setText(choice.first)
+                button.setOnClickListener { choice.second() }
+            }
+        }
+        notice.visibility = View.VISIBLE
+    }
+
+    private fun reason(problem: Problem.Unreachable): String = when (problem.code) {
+        WebViewClient.ERROR_HOST_LOOKUP -> getString(R.string.reason_not_found)
+        WebViewClient.ERROR_CONNECT -> getString(R.string.reason_no_answer)
+        WebViewClient.ERROR_TIMEOUT -> getString(R.string.reason_timeout)
+        else -> getString(R.string.reason_other, problem.detail ?: problem.code.toString())
+    }
+
+    private fun certificateText(error: Int): Int = when (error) {
+        SslError.SSL_EXPIRED, SslError.SSL_NOTYETVALID, SslError.SSL_DATE_INVALID -> R.string.certificate_date
+        SslError.SSL_IDMISMATCH -> R.string.certificate_name
+        else -> R.string.certificate_unknown
+    }
+
+    private fun useNewAddress(site: Site, address: String) {
+        val login = (Address.loginPage(Address.parse(site.loginUrl)?.let { it.path + (it.query?.let { q -> "?$q" } ?: "") } ?: "", address)
+            as? Address.LoginPage.Ok)?.url
+        SiteChanges.listChanged(this, prefs, SiteList.put(prefs.sites, site.copy(url = address, loginUrl = login)))
+        catchUp()
+    }
+
+    // ── SiteTab.Host ─────────────────────────────────────────────────
+
+    override fun isShown(tab: SiteTab) = shown === tab
+
+    override fun onTabChanged(tab: SiteTab) {
+        if (shown === tab) render()
+    }
+
+    override fun onTabGone(tab: SiteTab, crashed: Boolean) {
+        val site = tab.site
+        val wasShown = shown === tab
+        forgetTab(site.id)
+        if (!wasShown) return
+        if (crashed) {
+            // Loading it again by itself could go round in circles.
+            open(site, empty = true)
+            shown?.showCrashed()
+        } else if (onScreen) {
+            open(site)
+        } // else onResume opens it.
+    }
+
+    override fun openSite(id: String, url: String) {
+        prefs.site(id)?.let { open(it, url) }
+    }
+
+    override fun openOutside(uri: Uri) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, getString(R.string.no_app_for, uri.toString()), Toast.LENGTH_SHORT).show()
+        } catch (_: SecurityException) {
+            Toast.makeText(this, getString(R.string.no_app_for, uri.toString()), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun askLogin(tab: SiteTab) {
+        if (shown === tab) prompter.showNext(tab)
+    }
+
+    /** Any kind of file: sites often name types (".abc") the phone's file picker doesn't know, which would hide them. */
+    override fun chooseFiles(callback: ValueCallback<Array<Uri>>, multiple: Boolean): Boolean {
+        fileCallback?.onReceiveValue(null)
+        fileCallback = callback
+        val intent = Intent(Intent.ACTION_GET_CONTENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("*/*")
+            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, multiple)
+        return try {
+            startActivityForResult(intent, REQUEST_FILES)
+            true
+        } catch (_: ActivityNotFoundException) {
+            fileCallback = null
+            Toast.makeText(this, R.string.no_file_picker, Toast.LENGTH_SHORT).show()
+            false
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != REQUEST_FILES) return super.onActivityResult(requestCode, resultCode, data)
+        val callback = fileCallback ?: return
+        fileCallback = null
+        val clip = data?.clipData
+        val uris = when {
+            resultCode != RESULT_OK || data == null -> emptyList()
+            clip != null -> (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+            else -> listOfNotNull(data.data)
+        }
+        // Another app could answer with this app's own private files; only real picks go to the site.
+        val safe = uris.filter { it.scheme == "content" && it.authority?.startsWith(packageName) != true }
+        callback.onReceiveValue(safe.toTypedArray().takeIf { it.isNotEmpty() })
+    }
+
+    override fun download(url: String, userAgent: String?, contentDisposition: String?, mimeType: String?) =
+        Downloads.start(this, url, userAgent, contentDisposition, mimeType)
+
+    override fun saveDataUrl(dataUrl: String, mimeType: String?) = Downloads.saveDataUrl(this, dataUrl, mimeType)
+
+    override fun downloadFailed(messageRes: Int) = onDownloadResult(getString(messageRes), ok = false)
+
+    override fun onDownloadProgress(text: String?) {
+        if (text == null) downloadBar.hide() else downloadBar.show(text, R.string.cancel, { Downloads.cancelAll() })
+    }
+
+    /** Good news goes away by itself; a failure stays until it is closed. */
+    override fun onDownloadResult(text: String, ok: Boolean) {
+        downloadBar.show(text, onClose = { downloadBar.hide() })
+        if (ok) downloadBar.afterAWhile { downloadBar.hide() }
+    }
+
+    // ── SitePicker.Actions ───────────────────────────────────────────
+
+    override fun pick(site: Site) = open(site)
+
+    override fun startPage(site: Site) = open(site, site.url)
+
+    override fun reloadPage() { shown?.reload() }
+
+    override fun edit(site: Site?) =
+        startActivity(Intent(this, EditSiteActivity::class.java).putExtra(HomeScreen.EXTRA_SITE_ID, site?.id))
+
+    override fun delete(site: Site) = SiteChanges.remove(this, prefs, site) { catchUp() }
+
+    override fun settings() = startActivity(Intent(this, SettingsActivity::class.java))
+
+    // ── pull down to refresh ─────────────────────────────────────────
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        touchIsStarting = event.actionMasked == MotionEvent.ACTION_DOWN
+        return super.dispatchTouchEvent(event).also { touchIsStarting = false }
+    }
+
+    private fun setUpSwipe() {
+        swipe.setColorSchemeResources(R.color.accent)
+        swipe.setProgressBackgroundColorSchemeResource(R.color.surface)
+        // Only at the very top. The page is asked about its own scrolling parts as the finger
+        // goes down (see SiteTab); until it answers, a pull counts as scrolling. The first touch
+        // itself must pass, or SwipeRefreshLayout ignores the rest of the gesture.
+        swipe.setOnChildScrollUpCallback { _, _ ->
+            val tab = shown
+            tab == null || tab.web.scrollY > 0 || (!touchIsStarting && tab.pageScrolled)
+        }
+        swipe.setOnRefreshListener { shown?.reload() }
+    }
+
+    // ── the round button ─────────────────────────────────────────────
+
+    @SuppressLint("ClickableViewAccessibility") // A tap ends in performClick, which TalkBack uses too.
+    private fun setUpSwitchButton() {
+        switchButton.setOnClickListener { picker.show() }
+        stage.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
+            if (r - l != oldR - oldL || b - t != oldB - oldT) placeButton()
+        }
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
+        var startX = 0f
+        var startY = 0f
+        var fromX = 0f
+        var fromY = 0f
+        var dragging = false
+        switchButton.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = event.rawX; startY = event.rawY
+                    fromX = view.x; fromY = view.y
+                    dragging = false
+                    view.isPressed = true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - startX
+                    val dy = event.rawY - startY
+                    if (!dragging && hypot(dx, dy) > slop) { dragging = true; view.isPressed = false }
+                    if (dragging) {
+                        val margin = buttonMargin()
+                        buttonAt = Pair(
+                            ButtonPlace.toShare(fromX + dx, stage.width - view.width, margin),
+                            ButtonPlace.toShare(fromY + dy, stage.height - view.height, margin),
+                        )
+                        placeButton()
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    view.isPressed = false
+                    if (dragging) savePlace() else view.performClick()
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    view.isPressed = false
+                    if (dragging) savePlace()
+                }
+            }
+            true
+        }
+    }
+
+    /** Where the button is, as shares of the screen; read from storage once. */
+    private var buttonAt: Pair<Float, Float>? = null
+
+    private fun savePlace() {
+        val (x, y) = buttonAt ?: return
+        prefs.buttonX = x
+        prefs.buttonY = y
+    }
+
+    private fun placeButton() {
+        val (x, y) = buttonAt ?: Pair(prefs.buttonX, prefs.buttonY).also { buttonAt = it }
+        val size = resources.getDimensionPixelSize(R.dimen.switch_button)
+        switchButton.x = ButtonPlace.toPixels(x, stage.width - size, buttonMargin())
+        switchButton.y = ButtonPlace.toPixels(y, stage.height - size, buttonMargin())
+    }
+
+    private fun buttonMargin() = resources.getDimensionPixelSize(R.dimen.switch_button_margin)
+}

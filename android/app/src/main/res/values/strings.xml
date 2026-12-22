@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Switchyard</string>
+    <string name="ok">OK</string>
+    <string name="cancel">Cancel</string>
+    <string name="close">Close</string>
+    <string name="close_mark" translatable="false">×</string>
+    <string name="version">Version %1$s</string>
+
+    <!-- The list of sites -->
+    <string name="switch_site">Switch site</string>
+    <string name="sites_title">Sites</string>
+    <string name="open_now">Open now · %1$s</string>
+    <string name="more_for">More for %1$s</string>
+    <string name="add_site">Add a site</string>
+    <string name="edit_site">Edit site</string>
+    <string name="delete_site">Delete</string>
+    <string name="start_page">Go to its first page</string>
+    <string name="add_to_home">Add to home screen</string>
+    <string name="move_up">Move up</string>
+    <string name="move_down">Move down</string>
+    <string name="reload_page">Reload page</string>
+    <string name="open_list">Open the list</string>
+    <string name="no_sites_title">No sites yet</string>
+    <string name="no_sites_text">Add the first one, or bring in a saved list from Settings.</string>
+    <string name="delete_title">Delete %1$s?</string>
+    <string name="delete_message">It comes off your list, and its saved pop-up login is forgotten. The website itself isn\'t touched.</string>
+    <string name="site_gone">That site is no longer in Switchyard</string>
+    <string name="home_not_supported">Your home screen doesn\'t accept icons from apps</string>
+
+    <!-- Adding and editing a site -->
+    <string name="first_run">Add your first website to start. You can add more later with the round button.</string>
+    <string name="name_label">Name</string>
+    <string name="name_hint">Router</string>
+    <string name="address_label">Address</string>
+    <string name="address_intro">The same address you would type in a browser.</string>
+    <string name="address_hint">192.0.2.10:8080</string>
+    <string name="pull_label">Pull down to refresh</string>
+    <string name="pull_intro">Works at the very top of a page. Turn it off if it gets in the way on this site.</string>
+    <string name="login_page_label">Login page address (optional)</string>
+    <string name="login_page_intro">Only for a site that just says “unauthorized” when you\'re logged out. Switchyard then opens this page for you.</string>
+    <string name="login_page_hint">/login</string>
+    <string name="save">Save</string>
+    <string name="bad_address">That address doesn\'t look right. It should look like 192.0.2.10:8080 or https://example.com</string>
+    <string name="bad_login_page">The login page address doesn\'t look right. It should look like /login</string>
+    <string name="login_page_elsewhere">The login page has to be on the same site, so it should start with %1$s</string>
+    <string name="forget_login">Forget the saved login</string>
+    <string name="login_forgotten">Forgotten. A site you\'re logged in to now may stay open until the app is closed completely.</string>
+
+    <!-- Pages that can't be shown -->
+    <string name="retry">Try again</string>
+    <string name="unreachable_title">Can\'t reach %1$s</string>
+    <string name="reason_not_found">No site was found at this address. Check it for typing mistakes, and check that the phone is on the right network.</string>
+    <string name="reason_no_answer">Nothing is answering there. Is it turned on, and is the phone on your home network?</string>
+    <string name="reason_timeout">It took too long to answer. Is it turned on, and is the phone on your home network?</string>
+    <string name="reason_other">The phone says: %1$s</string>
+    <string name="certificate_title">This connection isn\'t safe</string>
+    <string name="certificate_date">%1$s (%2$s) uses a security certificate that is out of date, or the phone\'s clock is wrong. Switchyard didn\'t open it.</string>
+    <string name="certificate_name">%1$s (%2$s) uses a security certificate made for a different address. Switchyard didn\'t open it.</string>
+    <string name="certificate_unknown">The phone doesn\'t trust the security certificate of %1$s (%2$s), so Switchyard didn\'t open it. If you made the certificate yourself, install it in the phone\'s security settings first.</string>
+    <string name="needs_login_title">This site needs a login page address</string>
+    <string name="needs_login_text">%1$s says you\'re not logged in, but doesn\'t show where to log in. Edit the site and fill in its login page address.</string>
+    <string name="logged_out_title">%1$s still says you\'re not logged in</string>
+    <string name="logged_out_text">Log in on its login page. If you just did, check that the login page address is right.</string>
+    <string name="open_login_page">Open the login page</string>
+    <string name="show_anyway">Show the page anyway</string>
+    <string name="login_cancelled_title">%1$s wants you to log in</string>
+    <string name="login_cancelled_text">It only opens with a username and password.</string>
+    <string name="log_in">Log in</string>
+    <string name="moved_title">This site has a new address</string>
+    <string name="moved_text">%1$s now sends you to %2$s. Do you want to use that address from now on?</string>
+    <string name="moved_use">Use the new address</string>
+    <string name="crashed_title">The page stopped working</string>
+    <string name="crashed_text">%1$s ran into a problem and had to be closed.</string>
+    <string name="no_app_for">No app can open %1$s</string>
+    <string name="no_file_picker">No app on this phone can pick files</string>
+
+    <!-- The username and password box -->
+    <string name="login_title">Log in</string>
+    <string name="login_message">%1$s asks for a username and password.</string>
+    <string name="login_wrong">%1$s didn\'t accept that login. Please try again.</string>
+    <string name="login_go">Log in</string>
+    <string name="user">Username</string>
+    <string name="password">Password</string>
+    <string name="remember">Remember on this phone</string>
+    <string name="login_not_saved">You\'re logging in, but the phone couldn\'t save the login</string>
+
+    <!-- Downloads -->
+    <string name="download_running">Downloading %1$s…</string>
+    <string name="download_running_percent">Downloading %1$s… %2$d%%</string>
+    <plurals name="downloads_running">
+        <item quantity="one">Downloading %1$d file…</item>
+        <item quantity="other">Downloading %1$d files…</item>
+    </plurals>
+    <string name="download_done">Saved %1$s to Downloads</string>
+    <string name="download_failed">%1$s wasn\'t saved: the download broke off. Try again.</string>
+    <string name="download_refused">%1$s wasn\'t saved: the site refused it (error %2$d).</string>
+    <string name="download_login">%1$s wasn\'t saved: the site wants you to log in first. Reload the page, log in, and try again.</string>
+    <string name="download_got_page">%1$s wasn\'t saved: the site sent a web page instead of the file. You may have to log in again.</string>
+    <string name="download_certificate">%1$s wasn\'t saved: the phone doesn\'t trust that site\'s security certificate.</string>
+    <string name="download_storage">%1$s wasn\'t saved: the phone couldn\'t write it. Is there enough free space?</string>
+    <string name="download_blob_failed">The file wasn\'t saved: the page didn\'t hand it over. Try again, or use a browser.</string>
+    <string name="download_blob_big">The file wasn\'t saved: files made inside a page can be 20 MB at most. Use a browser for this one.</string>
+    <string name="download_unknown">The file wasn\'t saved: Switchyard can\'t download from that kind of address.</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="list_label">Your list of sites</string>
+    <string name="list_intro">Save the list to a file, to keep it safe or use it on another phone. The file holds names, addresses and settings. It never holds passwords or logins.</string>
+    <string name="export_list">Save the list to a file</string>
+    <string name="export_empty">There are no sites to save yet</string>
+    <string name="export_done">List saved</string>
+    <string name="export_failed">The list couldn\'t be saved there</string>
+    <string name="import_list">Bring in a list from a file</string>
+    <string name="import_title">Bring in a list</string>
+    <string name="import_unreadable">The file couldn\'t be read.</string>
+    <string name="import_not_a_list">This isn\'t a list saved by Switchyard. Nothing was changed.</string>
+    <string name="import_too_new">This list was saved by a newer version of Switchyard. Update the app first. Nothing was changed.</string>
+    <string name="import_no_sites">There are no usable sites in this file. Nothing was changed.</string>
+    <string name="import_counts">New sites in this file: %1$d\nAlready in your list (same address): %2$d</string>
+    <string name="import_skipped">Left out, because the address isn\'t usable or is listed twice: %1$d</string>
+    <string name="import_add_explained">“Add” puts the new sites at the end of your list. The sites you have stay as they are.</string>
+    <string name="import_nothing_to_add">There is nothing new to add.</string>
+    <string name="import_replace_explained">“Replace” uses the names, settings and order from the file. None of your sites are removed.</string>
+    <string name="import_replace_removes">“Replace” uses the names, settings and order from the file, and removes these from your list: %1$s</string>
+    <string name="import_add">Add</string>
+    <string name="import_replace">Replace</string>
+    <string name="import_done">Your list is up to date</string>
+    <string name="logins_label">Saved logins</string>
+    <string name="logins_intro">Logins you typed into a pop-up box and chose to remember. They are kept encrypted on this phone.</string>
+    <string name="forget_logins">Forget all saved logins</string>
+    <string name="forget_all_title">Forget all saved logins?</string>
+    <string name="forget_all_text">Sites with a pop-up login will ask for your username and password again.</string>
+    <string name="forget">Forget</string>
+    <string name="forget_none">There are no saved logins</string>
+
+    <!-- Updates -->
+    <string name="updates_label">Updates</string>
+    <string name="check_updates">Check for updates</string>
+    <string name="update_available">New version %1$s available</string>
+    <string name="update_download">Update</string>
+    <string name="update_checking">Checking…</string>
+    <string name="update_up_to_date">You\'re up to date (%1$s)</string>
+    <string name="update_check_failed">Couldn\'t check. Try again later.</string>
+    <string name="update_downloading">Downloading the update…</string>
+    <string name="update_downloading_percent">Downloading the update… %1$d%%</string>
+    <string name="update_failed_download">Download failed. Try again later.</string>
+    <string name="update_failed_unreadable">The download isn\'t a readable app, so it was deleted</string>
+    <string name="update_failed_signer">The download isn\'t signed like this app, so it was deleted</string>
+    <string name="update_failed_not_newer">The download isn\'t newer than this version, so it was deleted</string>
+    <string name="update_allow_installs">Allow Switchyard to install apps, then come back to update</string>
+    <string name="update_no_installer">Android\'s installer couldn\'t be opened</string>
+</resources>

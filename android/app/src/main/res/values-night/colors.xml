@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#101216</color>
+    <color name="surface">#191C22</color>
+    <color name="text">#ECEEF0</color>
+    <color name="text_dim">#98A1AD</color>
+    <color name="accent">#8CC4E0</color>
+    <!-- The dark accent is light, so what sits on it is dark. -->
+    <color name="on_accent">#101216</color>
+    <color name="error">#F97066</color>
+    <bool name="light_bars">false</bool>
+</resources>

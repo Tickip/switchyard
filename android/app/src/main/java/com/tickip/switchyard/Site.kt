@@ -1,0 +1,61 @@
+package com.tickip.switchyard
+
+/** One entry in the list. [id] never changes and is never reused, so home screen icons can rely on it. */
+data class Site(
+    val id: String,
+    val name: String,
+    val url: String,
+    /** Opened when the site answers "not logged in" without showing a login page itself. */
+    val loginUrl: String? = null,
+    val pullToRefresh: Boolean = true,
+    /** Index into [Site.COLORS]. */
+    val color: Int = 0,
+) {
+    /** The first letter or digit of the name, for the icon. */
+    val letter: String
+        get() {
+            var i = 0
+            while (i < name.length) {
+                val c = name.codePointAt(i)
+                if (Character.isLetterOrDigit(c)) return String(Character.toChars(c)).uppercase()
+                i += Character.charCount(c)
+            }
+            return "?"
+        }
+
+    val argb: Int get() = COLORS[Math.floorMod(color, COLORS.size)]
+
+    companion object {
+        const val MAX_NAME = 60
+
+        /** Icon colours, all dark enough for a white letter. */
+        val COLORS = intArrayOf(
+            0xFF1F5C7A.toInt(), 0xFFB23A2E.toInt(), 0xFF2E7D4F.toInt(), 0xFF6A3FA0.toInt(), 0xFF9A5B00.toInt(),
+            0xFFAD2F6B.toInt(), 0xFF2F55C4.toInt(), 0xFF00757A.toInt(), 0xFF5D6B1E.toInt(), 0xFF5A5F6B.toInt(),
+        )
+
+        fun cleanName(input: String): String =
+            input.map { if (it.isISOControl()) ' ' else it }.joinToString("").trim().replace(Regex(" {2,}"), " ").take(MAX_NAME).trim()
+    }
+}
+
+/** Changes to the list. Plain functions, tested on the JVM. */
+object SiteList {
+    /** The colour the fewest sites have, so neighbours look different. */
+    fun nextColor(sites: List<Site>): Int =
+        Site.COLORS.indices.minByOrNull { c -> sites.count { it.color == c } } ?: 0
+
+    /** Replaces the entry with the same id, or adds it at the end. */
+    fun put(sites: List<Site>, site: Site): List<Site> =
+        if (sites.any { it.id == site.id }) sites.map { if (it.id == site.id) site else it } else sites + site
+
+    fun remove(sites: List<Site>, id: String): List<Site> = sites.filterNot { it.id == id }
+
+    /** Moves an entry up (-1) or down (+1); unchanged at either end. */
+    fun move(sites: List<Site>, id: String, by: Int): List<Site> {
+        val from = sites.indexOfFirst { it.id == id }
+        val to = from + by
+        if (from < 0 || to !in sites.indices) return sites
+        return sites.toMutableList().apply { add(to, removeAt(from)) }
+    }
+}

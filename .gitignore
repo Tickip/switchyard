@@ -1,0 +1,23 @@
+# Build outputs
+.gradle/
+build/
+android/.gradle/
+android/build/
+android/app/build/
+*.apk
+*.aab
+
+# Local machine settings
+local.properties
+*.iml
+.idea/
+.DS_Store
+
+# Signing keys and secrets: never commit these
+keystore/
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.b64
+COPY-TO-GITHUB-SECRETS*

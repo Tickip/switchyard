@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical">
+
+    <!-- Everything but the bars, so the round button never ends up under one. -->
+    <FrameLayout
+        android:id="@+id/stage"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+            android:id="@+id/swipe"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent">
+
+            <!-- One WebView per loaded site; only the current one is visible. -->
+            <FrameLayout
+                android:id="@+id/pages"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+        </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+
+        <ProgressBar
+            android:id="@+id/progress"
+            style="@android:style/Widget.Material.ProgressBar.Horizontal"
+            android:layout_width="match_parent"
+            android:layout_height="3dp"
+            android:indeterminate="false"
+            android:max="100"
+            android:progressTint="@color/accent"
+            android:visibility="gone" />
+
+        <include
+            android:id="@+id/notice"
+            layout="@layout/notice"
+            android:visibility="gone" />
+
+        <ImageButton
+            android:id="@+id/switch_button"
+            android:layout_width="@dimen/switch_button"
+            android:layout_height="@dimen/switch_button"
+            android:layout_gravity="top|start"
+            android:alpha="0.85"
+            android:background="@drawable/switch_button_bg"
+            android:contentDescription="@string/switch_site"
+            android:elevation="4dp"
+            android:padding="12dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_switch" />
+    </FrameLayout>
+
+    <include
+        android:id="@+id/download_bar"
+        layout="@layout/bar"
+        android:visibility="gone" />
+
+    <include
+        android:id="@+id/update_bar"
+        layout="@layout/bar"
+        android:visibility="gone" />
+</LinearLayout>

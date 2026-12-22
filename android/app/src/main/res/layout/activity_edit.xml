@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="24dp">
+
+        <TextView
+            android:id="@+id/title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:accessibilityHeading="true"
+            android:text="@string/add_site"
+            android:textColor="@color/text"
+            android:textSize="26sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/first_run"
+            style="@style/Hint"
+            android:layout_marginTop="8dp"
+            android:text="@string/first_run"
+            android:textSize="16sp"
+            android:visibility="gone" />
+
+        <TextView
+            style="@style/Label"
+            android:labelFor="@id/name"
+            android:text="@string/name_label" />
+
+        <EditText
+            android:id="@+id/name"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="@string/name_hint"
+            android:importantForAutofill="no"
+            android:imeOptions="actionNext"
+            android:inputType="textCapSentences"
+            android:maxLength="60"
+            android:maxLines="1" />
+
+        <TextView
+            style="@style/Label"
+            android:labelFor="@id/address"
+            android:text="@string/address_label" />
+
+        <TextView
+            style="@style/Hint"
+            android:text="@string/address_intro" />
+
+        <EditText
+            android:id="@+id/address"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="@string/address_hint"
+            android:importantForAutofill="no"
+            android:imeOptions="actionNext"
+            android:inputType="textUri"
+            android:maxLines="1" />
+
+        <Switch
+            android:id="@+id/pull"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:checked="true"
+            android:minHeight="48dp"
+            android:text="@string/pull_label"
+            android:textColor="@color/text"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            style="@style/Hint"
+            android:text="@string/pull_intro" />
+
+        <TextView
+            style="@style/Label"
+            android:labelFor="@id/login_page"
+            android:text="@string/login_page_label" />
+
+        <TextView
+            style="@style/Hint"
+            android:text="@string/login_page_intro" />
+
+        <EditText
+            android:id="@+id/login_page"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="@string/login_page_hint"
+            android:importantForAutofill="no"
+            android:imeOptions="actionDone"
+            android:inputType="textUri"
+            android:maxLines="1" />
+
+        <TextView
+            android:id="@+id/error"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:accessibilityLiveRegion="polite"
+            android:textColor="@color/error"
+            android:textSize="15sp"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/save"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="@string/save"
+            android:textAllCaps="false" />
+
+        <LinearLayout
+            android:id="@+id/extras"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <Button
+                android:id="@+id/add_to_home"
+                style="@style/PlainButton"
+                android:text="@string/add_to_home" />
+
+            <Button
+                android:id="@+id/forget_login"
+                style="@style/PlainButton"
+                android:text="@string/forget_login" />
+
+            <Button
+                android:id="@+id/delete"
+                style="@style/PlainButton"
+                android:text="@string/delete_site"
+                android:textColor="@color/error" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

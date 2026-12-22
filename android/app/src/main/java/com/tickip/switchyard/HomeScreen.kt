@@ -1,0 +1,72 @@
+package com.tickip.switchyard
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.drawable.Icon
+import android.widget.Toast
+
+/** Home screen icons that open the app at one site. They carry only the site's id, never an address. */
+object HomeScreen {
+    const val ACTION_OPEN_SITE = "com.tickip.switchyard.OPEN_SITE"
+    const val EXTRA_SITE_ID = "site_id"
+
+    private const val PREFIX = "site-"
+
+    /** Android shows its own box to confirm and place the icon. */
+    fun add(context: Context, site: Site) {
+        val manager = context.getSystemService(ShortcutManager::class.java)
+        val asked = manager != null && manager.isRequestPinShortcutSupported && try {
+            manager.requestPinShortcut(info(context, site), null)
+        } catch (_: RuntimeException) {
+            false
+        }
+        if (!asked) Toast.makeText(context, R.string.home_not_supported, Toast.LENGTH_LONG).show()
+    }
+
+    /** Brings existing icons in line with a changed list: new names and letters, and removed sites greyed out. */
+    fun listChanged(context: Context, sites: List<Site>) {
+        val manager = context.getSystemService(ShortcutManager::class.java) ?: return
+        try {
+            val pinned = manager.pinnedShortcuts.map { it.id }
+            val byKey = sites.associateBy { PREFIX + it.id }
+            manager.updateShortcuts(pinned.mapNotNull { byKey[it] }.map { info(context, it) })
+            manager.disableShortcuts(pinned.filter { it !in byKey }, context.getString(R.string.site_gone))
+        } catch (_: RuntimeException) {
+            // Not vital: an icon of a removed site still opens the app, which says so.
+        }
+    }
+
+    private fun info(context: Context, site: Site) = ShortcutInfo.Builder(context, PREFIX + site.id)
+        .setShortLabel(site.name)
+        .setLongLabel(site.name)
+        .setIcon(Icon.createWithAdaptiveBitmap(picture(context, site)))
+        .setIntent(
+            Intent(context, MainActivity::class.java)
+                .setAction(ACTION_OPEN_SITE)
+                .putExtra(EXTRA_SITE_ID, site.id),
+        )
+        .build()
+
+    /** The site's letter on its colour, filling the 108dp square Android cuts its icon shape from. */
+    private fun picture(context: Context, site: Site): Bitmap {
+        val size = (108 * context.resources.displayMetrics.density).toInt()
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(site.argb)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = size * 0.4f
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        canvas.drawText(site.letter, size / 2f, size / 2f - (paint.ascent() + paint.descent()) / 2, paint)
+        return bitmap
+    }
+}

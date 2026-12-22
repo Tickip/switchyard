@@ -1,0 +1,526 @@
+package com.tickip.switchyard
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.pm.ApplicationInfo
+import android.graphics.Bitmap
+import android.net.Uri
+import android.net.http.SslError
+import android.os.Bundle
+import android.os.Message
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.webkit.CookieManager
+import android.webkit.GeolocationPermissions
+import android.webkit.HttpAuthHandler
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
+import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import org.json.JSONException
+import org.json.JSONObject
+import org.json.JSONTokener
+import java.util.UUID
+
+/** Why the page can't be shown; MainActivity puts it on screen in plain words. */
+sealed class Problem {
+    abstract val url: String
+
+    data class Unreachable(override val url: String, val code: Int, val detail: String?) : Problem()
+    data class Certificate(override val url: String, val error: Int) : Problem()
+    data class NeedsLoginPage(override val url: String) : Problem()
+    data class StillLoggedOut(override val url: String) : Problem()
+    data class LoginCancelled(override val url: String) : Problem()
+    data class Moved(override val url: String, val newAddress: String) : Problem()
+    data class Crashed(override val url: String) : Problem()
+
+    /** Whether a page that does load later on makes this one moot. */
+    val clearsItself: Boolean get() = this !is Certificate && this !is Moved && this !is Crashed
+}
+
+/** One loaded site: its WebView and what the app knows about it. Main thread, except where noted. */
+class SiteTab(private val activity: Activity, var site: Site, private val prefs: Prefs, private val host: Host) {
+
+    interface Host {
+        fun isShown(tab: SiteTab): Boolean
+        /** Loading, or the problem, changed. */
+        fun onTabChanged(tab: SiteTab)
+        fun onTabGone(tab: SiteTab, crashed: Boolean)
+        fun openSite(id: String, url: String)
+        fun openOutside(uri: Uri)
+        fun askLogin(tab: SiteTab)
+        fun chooseFiles(callback: ValueCallback<Array<Uri>>, multiple: Boolean): Boolean
+        fun download(url: String, userAgent: String?, contentDisposition: String?, mimeType: String?)
+        fun saveDataUrl(dataUrl: String, mimeType: String?)
+        fun downloadFailed(messageRes: Int)
+    }
+
+    val web = WebView(activity)
+
+    var problem: Problem? = null
+        private set
+
+    /** 0–100 while a page loads, else -1. */
+    var loading = -1
+        private set
+
+    /** Requests waiting for the username and password box; it is only shown while this site is on screen. */
+    val popupLogins = LoginQueue<HttpAuthHandler>()
+
+    /** True unless the page has said it is at its very top where the finger went down. */
+    var pageScrolled = true
+        private set
+    private var touches = 0
+
+    private val logins = LoginStore(activity)
+    private val ports = PortsSeen()
+    private val guard = LoginGuard()
+
+    /** The page the app last asked for, the last one anything asked for, and the last one that failed or answered with an error. */
+    private var requested: String? = null
+    private var askedUrl: String? = null
+    private var failedUrl: String? = null
+
+    /** A 401 already dealt with. When it has no text, WebView reports it a second time, as a page that can't be reached. */
+    private var loggedOutUrl: String? = null
+    private var popup: WebView? = null
+    private var closed = false
+
+    init {
+        configure()
+    }
+
+    // ── what the app asks of it ──────────────────────────────────────
+
+    fun load(url: String) {
+        // Going to another "#" part of the page on screen loads nothing, so nothing would end the progress bar.
+        startAfresh(loads = !('#' in url && Address.samePage(url, web.url)))
+        requested = url
+        web.loadUrl(url)
+    }
+
+    fun reload() {
+        val again = problem?.url ?: web.url?.takeIf { it != "about:blank" } ?: prefs.lastPage(site)
+        startAfresh(loads = true)
+        // reload() rather than loadUrl for the same page: an address with a "#" would only scroll.
+        if (Address.samePage(again, web.url)) web.reload()
+        else web.loadUrl(Address.withFragment(again, requested, prefs.lastPage(site), site.url))
+    }
+
+    fun goBack(): Boolean {
+        if (!web.canGoBack()) return false
+        startAfresh()
+        web.goBack()
+        return true
+    }
+
+    fun openLoginPage() = site.loginUrl?.let { load(it) }
+
+    /** Shows what the site sent, whatever the app thinks of it. */
+    fun showPageAnyway() {
+        problem = null
+        host.onTabChanged(this)
+    }
+
+    fun showCrashed() = fail(Problem.Crashed(prefs.lastPage(site)))
+
+    /** History and place on the page, for coming back after the site was dropped. */
+    fun save(): Bundle? = if (problem != null) null else Bundle().takeIf { web.saveState(it) != null }
+
+    fun restore(state: Bundle): Boolean = web.restoreState(state) != null
+
+    fun close() {
+        closed = true
+        popupLogins.clear().forEach { it.cancel() }
+        popup?.destroy()
+        popup = null
+        web.destroy()
+    }
+
+    private fun startAfresh(loads: Boolean = false) {
+        if (loads) loading = 0
+        guard.reset()
+        failedUrl = null
+        loggedOutUrl = null
+        popupLogins.clear().forEach { it.cancel() } // From the page being left.
+        popupLogins.newPage()
+        problem = null
+        host.onTabChanged(this)
+    }
+
+    private fun fail(what: Problem) {
+        failedUrl = what.url
+        problem = what
+        loading = -1
+        host.onTabChanged(this)
+    }
+
+    /** A page (or a new address within one) is on screen: remember it, and trust the login again. */
+    private fun settled(url: String?) {
+        if (url == null || Address.samePage(url, failedUrl) || !Address.samePage(url, web.url)) return
+        if (!Address.sameOrigin(url, site.url)) return
+        guard.onGoodPage(url, site.loginUrl)
+        if (problem?.clearsItself == true) {
+            problem = null
+            host.onTabChanged(this)
+        }
+        // Coming back should show the site, not its login page. WebView's own address has the "#" part.
+        if (!LoginRule.isLoginPage(url, site.loginUrl)) prefs.setLastPage(site, web.url ?: url)
+    }
+
+    private fun asking(url: String) {
+        askedUrl = url
+        if (Address.samePage(url, failedUrl)) failedUrl = null
+        if (Address.samePage(url, loggedOutUrl)) loggedOutUrl = null
+    }
+
+    // ── links ────────────────────────────────────────────────────────
+
+    /** True when [uri] was opened somewhere else (or refused), so this page must not follow it. */
+    private fun handledElsewhere(uri: Uri): Boolean {
+        val route = Route.of(uri.toString(), site, prefs.sites)
+        if (route == Route.Stay) return false
+        loading = -1
+        host.onTabChanged(this)
+        // A site in the background doesn't get to pull another one, or the browser, to the front.
+        if (host.isShown(this)) when (route) {
+            is Route.Switch -> host.openSite(route.siteId, uri.toString())
+            Route.Outside -> host.openOutside(uri)
+            else -> Unit
+        }
+        return true
+    }
+
+    // ── WebView ──────────────────────────────────────────────────────
+
+    @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+    private fun configure() {
+        if (activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) WebView.setWebContentsDebuggingEnabled(true)
+        with(web.settings) {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            setSupportMultipleWindows(true)
+            javaScriptCanOpenWindowsAutomatically = false
+            // Many home dashboards have no phone layout: show them whole, and let fingers zoom.
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            builtInZoomControls = true
+            displayZoomControls = false
+            allowFileAccess = false
+            // Left on for files picked to upload; pages can't open content: addresses (see intercept).
+            allowContentAccess = true
+            setGeolocationEnabled(false)
+            userAgentString = "$userAgentString SwitchyardApp/${BuildConfig.VERSION_NAME}"
+        }
+        CookieManager.getInstance().setAcceptCookie(true)
+        // The app's background until the page paints, so dark mode has no white flash.
+        web.setBackgroundColor(activity.getColor(R.color.bg))
+        web.webViewClient = Client()
+        web.webChromeClient = Chrome()
+        web.setDownloadListener { url, userAgent, disposition, type, _ -> download(url, userAgent, disposition, type) }
+        web.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> askWhetherScrolled(event.x, event.y)
+                // Two fingers zoom; they never refresh.
+                MotionEvent.ACTION_POINTER_DOWN -> { touches++; pageScrolled = true }
+            }
+            false
+        }
+    }
+
+    private fun askWhetherScrolled(x: Float, y: Float) {
+        val touch = ++touches
+        pageScrolled = true
+        // CSS pixels inside the visible part of the page, whatever its zoom.
+        @Suppress("DEPRECATION")
+        val scale = web.scale.takeIf { it > 0 } ?: activity.resources.displayMetrics.density
+        web.evaluateJavascript(scrolledJs(x / scale, y / scale)) { if (touch == touches) pageScrolled = it != "false" }
+    }
+
+    private inner class Client : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val uri = request.url
+            val url = uri.toString()
+            // Frames inside the page load what they like, but don't open apps.
+            if (!request.isForMainFrame) return Address.parse(url) == null && uri.scheme !in setOf("about", "data", "blob")
+            if (request.isRedirect && Route.of(url, site, prefs.sites) == Route.Outside && Route.isMove(url, site)) {
+                Route.movedAddress(url, site)?.let {
+                    fail(Problem.Moved(prefs.lastPage(site), it))
+                    return true
+                }
+            }
+            if (handledElsewhere(uri)) return true
+            asking(url)
+            return false
+        }
+
+        /** Not on the main thread. Notes which ports are in use, and keeps the phone's files out of reach. */
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            val url = request.url.toString()
+            if (request.url.scheme == "content" || request.url.scheme == "file") {
+                return WebResourceResponse("text/plain", "utf-8", ByteArray(0).inputStream())
+            }
+            ports.onRequest(url, newPage = request.isForMainFrame)
+            if (request.isForMainFrame) activity.runOnUiThread { if (!closed) asking(url) }
+            return null
+        }
+
+        override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+            popupLogins.newPage()
+            loading = 0
+            host.onTabChanged(this@SiteTab)
+        }
+
+        override fun onPageFinished(view: WebView, url: String?) {
+            settled(url)
+            loading = -1
+            host.onTabChanged(this@SiteTab)
+        }
+
+        override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+            // Also fires for pages that change address without a full load.
+            settled(url)
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (!request.isForMainFrame || problem is Problem.Certificate) return
+            if (Address.samePage(request.url.toString(), loggedOutUrl)) return
+            fail(Problem.Unreachable(request.url.toString(), error.errorCode, error.description?.toString()))
+        }
+
+        override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+            // Never let through; a certificate the user installed on the phone does not end up here.
+            handler.cancel()
+            if (Address.samePage(error.url, askedUrl) || web.url == null) fail(Problem.Certificate(error.url, error.primaryError))
+        }
+
+        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+            if (!request.isForMainFrame) return
+            val url = request.url.toString()
+            failedUrl = url
+            if (response.statusCode != 401) return
+            val popupLogin = HttpAuth.offersPopup(response.responseHeaders)
+            val now = SystemClock.elapsedRealtime()
+            val action = LoginRule.decide(url, site.loginUrl, popupLogin, guard.alreadyOpened(now))
+            if (action != LoginRule.Action.SHOW_PAGE) loggedOutUrl = url
+            when (action) {
+                LoginRule.Action.SHOW_PAGE -> Unit
+                LoginRule.Action.POPUP_CANCELLED -> fail(Problem.LoginCancelled(url))
+                LoginRule.Action.ASK_FOR_ADDRESS -> fail(Problem.NeedsLoginPage(url))
+                LoginRule.Action.STILL_LOGGED_OUT -> fail(Problem.StillLoggedOut(url))
+                LoginRule.Action.OPEN_LOGIN_PAGE -> {
+                    guard.onOpened(now)
+                    val login = site.loginUrl!!
+                    view.post { if (!closed) web.loadUrl(login) }
+                }
+            }
+        }
+
+        override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, host: String, realm: String?) {
+            val name = host.lowercase()
+            // Also called for what a page loads in the background, which may be the only thing with a login.
+            val scope = ports.portFor(name)?.let { LoginScope(name, it, realm.orEmpty()) }
+            val key = LoginKey(name, scope)
+            val firstTry = handler.useHttpAuthUsernamePassword()
+            if (!firstTry && scope != null) logins.markRefused(scope)
+            val saved = scope?.let { logins.find(it) }
+            val refused = scope != null && logins.wasRefused(scope)
+            when (PopupRule.decide(firstTry, saved != null, refused, popupLogins.isCancelled(key))) {
+                PopupRule.Action.USE_SAVED -> handler.proceed(saved!!.user, saved.password)
+                PopupRule.Action.REFUSE -> handler.cancel()
+                PopupRule.Action.ASK -> {
+                    popupLogins.add(key, wasWrong = !firstTry || refused, handler)
+                    this@SiteTab.host.askLogin(this@SiteTab)
+                }
+            }
+        }
+
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            if (!closed) host.onTabGone(this@SiteTab, detail.didCrash())
+            return true
+        }
+    }
+
+    private inner class Chrome : WebChromeClient() {
+        override fun onProgressChanged(view: WebView, newProgress: Int) {
+            if (loading < 0) return
+            loading = if (newProgress >= 100) -1 else newProgress
+            host.onTabChanged(this@SiteTab)
+        }
+
+        override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean =
+            host.chooseFiles(callback, params.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
+
+        override fun onPermissionRequest(request: PermissionRequest) = request.deny()
+
+        override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) =
+            callback.invoke(origin, false, false)
+
+        // Message boxes only from the site on screen.
+        override fun onJsAlert(view: WebView, url: String?, message: String?, result: JsResult) = refuseWhenHidden(result)
+        override fun onJsConfirm(view: WebView, url: String?, message: String?, result: JsResult) = refuseWhenHidden(result)
+        override fun onJsPrompt(view: WebView, url: String?, message: String?, value: String?, result: JsPromptResult) =
+            refuseWhenHidden(result)
+
+        private fun refuseWhenHidden(result: JsResult): Boolean {
+            if (host.isShown(this@SiteTab)) return false
+            result.cancel()
+            return true
+        }
+
+        /** Links that want a new window follow the same rules as any other link. */
+        override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+            if (!isUserGesture) return false
+            popup?.destroy()
+            val probe = WebView(activity)
+            popup = probe
+            fun done() = probe.post {
+                if (popup === probe) {
+                    popup = null
+                    probe.destroy()
+                }
+            }
+            probe.webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
+                    if (!handledElsewhere(request.url)) load(request.url.toString())
+                    done()
+                    return true
+                }
+
+                override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
+                    done()
+                    return true
+                }
+            }
+            probe.setDownloadListener { url, userAgent, disposition, type, _ ->
+                download(url, userAgent, disposition, type)
+                done()
+            }
+            (resultMsg.obj as WebView.WebViewTransport).webView = probe
+            resultMsg.sendToTarget()
+            return true
+        }
+    }
+
+    // ── downloads ────────────────────────────────────────────────────
+
+    private fun download(url: String, userAgent: String?, disposition: String?, type: String?) {
+        failedUrl = url // Not a page to come back to.
+        loading = -1
+        host.onTabChanged(this)
+        when {
+            url.startsWith("blob:") -> readBlob(url, type)
+            url.startsWith("data:") -> host.saveDataUrl(url, type)
+            Address.parse(url) != null -> host.download(url, userAgent, disposition, type)
+            else -> host.downloadFailed(R.string.download_unknown)
+        }
+    }
+
+    /**
+     * blob: files exist only inside the page. The page is asked to turn one into text, and
+     * the app then collects that text in pieces. The page gets no way to call the app.
+     */
+    private fun readBlob(url: String, type: String?) {
+        val key = "window['_sy${UUID.randomUUID().toString().replace("-", "")}']"
+        val text = StringBuilder()
+
+        fun finish(failure: Int?) {
+            web.evaluateJavascript("delete $key", null)
+            if (failure != null) host.downloadFailed(failure) else host.saveDataUrl(text.toString(), type)
+        }
+
+        fun collect(length: Int) {
+            if (closed) return
+            if (text.length >= length) return finish(null)
+            web.evaluateJavascript("$key.d.substr(${text.length}, $BLOB_PIECE)") { result ->
+                val piece = jsText(result)
+                if (piece.isNullOrEmpty()) finish(R.string.download_blob_failed) else { text.append(piece); collect(length) }
+            }
+        }
+
+        fun poll(triesLeft: Int) {
+            if (closed) return
+            web.evaluateJavascript("$key ? $key.s + ':' + ($key.d || '').length : 'bad:0'") { result ->
+                val answer = jsText(result).orEmpty().split(':')
+                when {
+                    answer[0] == "ok" -> collect(answer.getOrNull(1)?.toIntOrNull() ?: 0)
+                    answer[0] == "big" -> finish(R.string.download_blob_big)
+                    answer[0] == "wait" && triesLeft > 0 -> web.postDelayed({ poll(triesLeft - 1) }, 200)
+                    else -> finish(R.string.download_blob_failed)
+                }
+            }
+        }
+
+        web.evaluateJavascript(
+            """
+            (function () {
+              $key = {s: 'wait'};
+              fetch(${JSONObject.quote(url)}).then(function (r) { return r.blob(); }).then(function (b) {
+                if (b.size > $BLOB_MAX) { $key = {s: 'big'}; return; }
+                var r = new FileReader();
+                r.onload = function () { $key = {s: 'ok', d: r.result}; };
+                r.onerror = function () { $key = {s: 'bad'}; };
+                r.readAsDataURL(b);
+              }).catch(function () { $key = {s: 'bad'}; });
+            })()
+            """.trimIndent(),
+        ) { poll(150) }
+    }
+
+    private fun jsText(result: String?): String? = try {
+        JSONTokener(result ?: "null").nextValue() as? String
+    } catch (_: JSONException) {
+        null
+    }
+
+    private companion object {
+        const val BLOB_MAX = 20 * 1024 * 1024
+        const val BLOB_PIECE = 1024 * 1024
+
+        /**
+         * True when the page, or a scrolling part of it under the finger, is not at its top.
+         * A frame from another site can't be asked, so it counts as scrolled.
+         */
+        fun scrolledJs(x: Float, y: Float) = """
+            (function (x, y) {
+              function down(e) {
+                if (!(e.scrollTop > 0)) return false;
+                var o = getComputedStyle(e).overflowY;
+                return o === 'auto' || o === 'scroll' || o === 'overlay';
+              }
+              function look(doc, x, y) {
+                var s = doc.scrollingElement || doc.documentElement;
+                if (s && s.scrollTop > 0) return true;
+                if (doc.body && doc.body.scrollTop > 0) return true;
+                var e = doc.elementFromPoint(x, y);
+                while (e && e.shadowRoot) {
+                  var i = e.shadowRoot.elementFromPoint(x, y);
+                  if (!i || i === e) break;
+                  e = i;
+                }
+                if (e && e.tagName === 'IFRAME') {
+                  var r = e.getBoundingClientRect();
+                  if (!e.contentDocument || look(e.contentDocument, x - r.left, y - r.top)) return true;
+                }
+                while (e) {
+                  if (e !== doc.body && e !== doc.documentElement && down(e)) return true;
+                  e = e.parentElement || (e.getRootNode && e.getRootNode().host) || null;
+                }
+                return false;
+              }
+              try { return look(document, x, y); } catch (err) { return true; }
+            })($x, $y)
+        """.trimIndent()
+    }
+}
