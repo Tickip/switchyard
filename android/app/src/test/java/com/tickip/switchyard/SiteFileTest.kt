@@ -22,6 +22,14 @@ class SiteFileTest {
         assertEquals(emptyList<Site>(), SiteFile.decode("broken"))
     }
 
+    @Test fun storageNamesStayOnThePhone() {
+        val named = listOf(a.copy(storage = "id-a"), b.copy(storage = "id-b-x1"))
+        assertEquals(named, SiteFile.decode(SiteFile.encode(named)))
+        assertFalse(SiteFile.export(named).contains("storage"))
+        // A file can't choose one either.
+        assertEquals("", (file("""[{"address":"192.0.2.9","storage":"id-a","id":"id-a"}]""") as Parsed.Ok).sites.single().storage)
+    }
+
     @Test fun exportComesBackWithNewIds() {
         val text = SiteFile.export(listOf(a, b))
         assertFalse(text.contains("id-a"))

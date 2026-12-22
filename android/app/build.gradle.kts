@@ -14,8 +14,8 @@ android {
         // 34: keeps the classic (non edge-to-edge) window.
         targetSdk = 34
         // The one place the version lives; the app reads it from BuildConfig.
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
     }
 
     buildFeatures {
@@ -63,6 +63,8 @@ dependencies {
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
     // FileProvider, for handing a downloaded update to Android's installer.
     implementation("androidx.core:core:1.1.0")
+    // Separate storage per site (WebView profiles).
+    implementation("androidx.webkit:webkit:1.14.0")
     testImplementation("junit:junit:4.13.2")
     // Android's own JSON classes are empty stubs in JVM tests; this is the same API.
     testImplementation("org.json:json:20240303")

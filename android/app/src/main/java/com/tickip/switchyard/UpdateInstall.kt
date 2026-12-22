@@ -42,6 +42,9 @@ object UpdateInstall {
         fun onDone(result: Result)
     }
 
+    /** Set by the app's own Settings, so that no other app can start an update. */
+    var requested = false
+
     // ── pure helpers (JVM-tested) ────────────────────────────────────
 
     /** Lower-case hex SHA-256 of a signing certificate. */

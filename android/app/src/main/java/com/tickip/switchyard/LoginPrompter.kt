@@ -14,6 +14,7 @@ import android.widget.Toast
  */
 class LoginPrompter(private val activity: Activity, private val logins: LoginStore) {
     private var dialog: AlertDialog? = null
+    val isUp: Boolean get() = dialog != null
 
     /** Shows the box for the next waiting login of [tab], unless one is up already. */
     fun showNext(tab: SiteTab) {
@@ -27,11 +28,11 @@ class LoginPrompter(private val activity: Activity, private val logins: LoginSto
         val remember = view.findViewById<CheckBox>(R.id.remember)
         val where = if (scope == null) key.host else "${scope.host}:${scope.port}"
         view.findViewById<TextView>(R.id.message).text = activity.getString(
-            if (wasWrong) R.string.login_wrong else R.string.login_message, where,
+            if (wasWrong) R.string.login_wrong else if (scope == null) R.string.login_unsure else R.string.login_message, where,
         )
         user.setText(saved?.user ?: "")
         remember.isChecked = scope != null && logins.isRemembered(scope)
-        // Without a certain address there is nothing safe to tie the login to.
+        // Without a certain port there is nothing safe to tie the login to.
         if (scope == null) remember.visibility = View.GONE
         if (saved != null) password.requestFocus()
 

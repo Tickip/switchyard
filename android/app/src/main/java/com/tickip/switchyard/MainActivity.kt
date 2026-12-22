@@ -3,6 +3,7 @@ package com.tickip.switchyard
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityManager
+import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -12,7 +13,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
-import android.webkit.CookieManager
 import android.webkit.ValueCallback
 import android.webkit.WebViewClient
 import android.widget.Button
@@ -43,6 +43,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     private lateinit var prefs: Prefs
     private lateinit var logins: LoginStore
     private lateinit var prompter: LoginPrompter
+    private lateinit var links: LinkPrompter
     private lateinit var picker: SitePicker
     private lateinit var updater: Updater
     private lateinit var downloadBar: Bar
@@ -58,8 +59,9 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     private val recent = RecentSites(MAX_LOADED)
 
     /** History of sites that are not loaded any more; kept in memory only. */
-    private val dropped = mutableMapOf<String, Bundle>()
+    private var dropped = SavedPages<Bundle>()
     private var shown: SiteTab? = null
+    private var sharedStorageNotice: AlertDialog? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var onScreen = false
 
@@ -72,8 +74,10 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         prefs = Prefs(this)
+        Profiles.start(this, prefs)
         logins = LoginStore(this)
         prompter = LoginPrompter(this, logins)
+        links = LinkPrompter(this)
         picker = SitePicker(this, prefs, this)
         updater = Updater(this, prefs, Bar(findViewById(R.id.update_bar)))
         downloadBar = Bar(findViewById(R.id.download_bar))
@@ -89,7 +93,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         // Switching between dark and light rebuilds this screen. The loaded sites' history is
         // handed over in memory; after Android closed the app, each site's last page is on file.
         @Suppress("UNCHECKED_CAST", "DEPRECATION")
-        (lastNonConfigurationInstance as? Map<String, Bundle>)?.let { dropped.putAll(it) }
+        (lastNonConfigurationInstance as? SavedPages<Bundle>)?.let { dropped = it }
 
         val rebuilt = savedInstanceState != null
         updater.onCreate(rebuilt)
@@ -114,8 +118,12 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
                 if (site != null) prefs.currentId = site.id
                 else Toast.makeText(this, R.string.site_gone, Toast.LENGTH_LONG).show()
                 picker.hide()
+                links.hide()
             }
-            ACTION_INSTALL_UPDATE -> updater.start()
+            ACTION_INSTALL_UPDATE -> if (UpdateInstall.requested) {
+                UpdateInstall.requested = false
+                updater.start()
+            }
         }
     }
 
@@ -125,20 +133,20 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         shown?.web?.onResume()
         catchUp()
         updater.onResume()
+        tellAboutSharedStorage()
     }
 
     override fun onPause() {
         onScreen = false
         shown?.web?.onPause()
-        CookieManager.getInstance().flush()
+        tabs.values.forEach { it.flush() }
         super.onPause()
     }
 
     @Deprecated("Plain Activity has no newer way to hand things to its rebuilt self")
     override fun onRetainNonConfigurationInstance(): Any {
-        val states = HashMap(dropped)
-        tabs.forEach { (id, tab) -> tab.save()?.let { states[id] = it } }
-        return states
+        tabs.values.forEach { tab -> tab.save()?.let { dropped.put(tab.site, it) } }
+        return dropped
     }
 
     override fun onDestroy() {
@@ -146,7 +154,9 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         if (Downloads.listener === this) Downloads.listener = null
         downloadBar.cancelTimer()
         picker.hide()
+        links.hide()
         prompter.hide()
+        sharedStorageNotice?.dismiss()
         fileCallback?.onReceiveValue(null)
         fileCallback = null
         shown = null
@@ -173,17 +183,21 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     /** Brings the loaded sites in line with the list, then shows the one that should be on screen. */
     private fun catchUp() {
         val sites = prefs.sites
+        var gone = false
         for ((id, tab) in tabs.toMap()) {
             val site = sites.firstOrNull { it.id == id }
-            if (site == null || site.url != tab.site.url) {
+            if (site == null || site.url != tab.site.url || site.storage != tab.site.storage) {
                 forgetTab(id)
+                gone = true
                 continue
             }
             val loginChanged = site.loginUrl != tab.site.loginUrl
             tab.site = site
             if (loginChanged && (tab.problem is Problem.NeedsLoginPage || tab.problem is Problem.StillLoggedOut)) tab.reload()
         }
-        dropped.keys.retainAll(sites.map { it.id }.toSet())
+        // Once more now its page is closed: it may have stored something since the site was removed.
+        if (gone) Profiles.removeUnused(sites)
+        dropped.keepOnly(sites)
         val target = sites.firstOrNull { it.id == prefs.currentId } ?: sites.firstOrNull()
         if (target == null) render() else if (shown?.site?.id != target.id) open(target) else render()
     }
@@ -200,6 +214,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         prefs.currentId = site.id
         if (before !== tab) {
             prompter.hide()
+            links.hide()
             before?.web?.onPause()
             before?.web?.visibility = View.GONE
             tab.web.visibility = View.VISIBLE
@@ -208,7 +223,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
             swipe.isRefreshing = false
         }
         recent.use(site.id).forEach { drop(it) }
-        val state = dropped.remove(site.id)
+        val state = dropped.take(site)
         when {
             empty -> Unit
             url != null -> tab.load(url)
@@ -222,9 +237,10 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     /** Unloads a site but remembers where it was. */
     private fun drop(id: String) {
-        val state = tabs[id]?.save()
+        val tab = tabs[id] ?: return
+        val state = tab.save()
         forgetTab(id)
-        if (state != null) dropped[id] = state
+        if (state != null) dropped.put(tab.site, state)
     }
 
     private fun forgetTab(id: String) {
@@ -234,6 +250,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         if (shown === tab) {
             shown = null
             prompter.hide()
+            links.hide()
         }
         pages.removeView(tab.web)
         tab.close()
@@ -345,8 +362,26 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         } // else onResume opens it.
     }
 
-    override fun openSite(id: String, url: String) {
-        prefs.site(id)?.let { open(it, url) }
+    override fun canAsk(tab: SiteTab) = onScreen && shown === tab && !links.isUp && !prompter.isUp && !picker.isUp && sharedStorageNotice?.isShowing != true
+
+    override fun askToOpen(tab: SiteTab, siteId: String?, uri: Uri) {
+        val url = uri.toString()
+        val target = siteId?.let { prefs.site(it) ?: return }
+        links.ask(tab.site.name, target?.name, url) { if (target != null) open(target, url) else openOutside(uri) }
+    }
+
+    override fun sayBlocked() = Toast.makeText(this, R.string.link_blocked, Toast.LENGTH_SHORT).show()
+
+    /** Once, and always in Settings: this phone can't keep the sites' logins apart. */
+    private fun tellAboutSharedStorage() {
+        if (Profiles.supported || prefs.sharedStorageNoticeShown || prefs.sites.isEmpty() || links.isUp || prompter.isUp) return
+        if (sharedStorageNotice?.isShowing == true) return
+        sharedStorageNotice = AlertDialog.Builder(this)
+            .setTitle(R.string.shared_storage_title)
+            .setMessage(R.string.shared_storage_text)
+            .setPositiveButton(R.string.ok) { _, _ -> prefs.sharedStorageNoticeShown = true }
+            .setCancelable(false)
+            .show()
     }
 
     override fun openOutside(uri: Uri) {
@@ -396,8 +431,8 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         callback.onReceiveValue(safe.toTypedArray().takeIf { it.isNotEmpty() })
     }
 
-    override fun download(url: String, userAgent: String?, contentDisposition: String?, mimeType: String?) =
-        Downloads.start(this, url, userAgent, contentDisposition, mimeType)
+    override fun download(tab: SiteTab, url: String, userAgent: String?, contentDisposition: String?, mimeType: String?) =
+        Downloads.start(this, tab.site, url, userAgent, contentDisposition, mimeType)
 
     override fun saveDataUrl(dataUrl: String, mimeType: String?) = Downloads.saveDataUrl(this, dataUrl, mimeType)
 

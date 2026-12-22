@@ -23,9 +23,10 @@ class SitePicker(private val activity: Activity, private val prefs: Prefs, priva
     }
 
     private var dialog: AlertDialog? = null
+    val isUp: Boolean get() = dialog?.isShowing == true
 
     fun show() {
-        if (dialog?.isShowing == true || activity.isFinishing) return
+        if (isUp || activity.isFinishing) return
         val adapter = Rows()
         val builder = AlertDialog.Builder(activity)
             .setTitle(if (adapter.isEmpty) R.string.no_sites_title else R.string.sites_title)
@@ -109,6 +110,7 @@ object SiteChanges {
         prefs.sites = sites
         val left = before.map { it.url } - sites.map { it.url }.toSet()
         if (left.isNotEmpty()) LoginStore(activity).forget { scope -> left.any { scope.isFor(it) } && sites.none { scope.isFor(it.url) } }
+        Profiles.removeUnused(prefs.sites)
         HomeScreen.listChanged(activity, sites)
     }
 }

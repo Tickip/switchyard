@@ -9,9 +9,9 @@ import android.net.http.SslError
 import android.os.Bundle
 import android.os.Message
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
-import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
 import android.webkit.HttpAuthHandler
 import android.webkit.JsPromptResult
@@ -56,16 +56,22 @@ class SiteTab(private val activity: Activity, var site: Site, private val prefs:
         /** Loading, or the problem, changed. */
         fun onTabChanged(tab: SiteTab)
         fun onTabGone(tab: SiteTab, crashed: Boolean)
-        fun openSite(id: String, url: String)
+        /** Whether a box may come up for this site: it is on screen and there is none yet. */
+        fun canAsk(tab: SiteTab): Boolean
+        /** Asks before opening [uri] at the site with [siteId], or in the browser when null. */
+        fun askToOpen(tab: SiteTab, siteId: String?, uri: Uri)
         fun openOutside(uri: Uri)
+        fun sayBlocked()
         fun askLogin(tab: SiteTab)
         fun chooseFiles(callback: ValueCallback<Array<Uri>>, multiple: Boolean): Boolean
-        fun download(url: String, userAgent: String?, contentDisposition: String?, mimeType: String?)
+        fun download(tab: SiteTab, url: String, userAgent: String?, contentDisposition: String?, mimeType: String?)
         fun saveDataUrl(dataUrl: String, mimeType: String?)
         fun downloadFailed(messageRes: Int)
     }
 
-    val web = WebView(activity)
+    /** With the site's own storage from the very first moment. */
+    val web = WebView(activity).also { Profiles.attach(it, site) }
+    private val cookies = Profiles.cookies(site)
 
     var problem: Problem? = null
         private set
@@ -85,6 +91,10 @@ class SiteTab(private val activity: Activity, var site: Site, private val prefs:
     private val logins = LoginStore(activity)
     private val ports = PortsSeen()
     private val guard = LoginGuard()
+    private val gate = LinkGate()
+
+    /** Read on other threads. A tab never changes origin: that makes it another tab. */
+    private val ownOrigin = Address.origin(site.url)
 
     /** The page the app last asked for, the last one anything asked for, and the last one that failed or answered with an error. */
     private var requested: String? = null
@@ -102,9 +112,10 @@ class SiteTab(private val activity: Activity, var site: Site, private val prefs:
 
     // ── what the app asks of it ──────────────────────────────────────
 
-    fun load(url: String) {
+    /** [byPage]: a link in the page led here, not something the user did in the app. */
+    fun load(url: String, byPage: Boolean = false) {
         // Going to another "#" part of the page on screen loads nothing, so nothing would end the progress bar.
-        startAfresh(loads = !('#' in url && Address.samePage(url, web.url)))
+        startAfresh(loads = !('#' in url && Address.samePage(url, web.url)), byPage)
         requested = url
         web.loadUrl(url)
     }
@@ -139,7 +150,11 @@ class SiteTab(private val activity: Activity, var site: Site, private val prefs:
 
     fun restore(state: Bundle): Boolean = web.restoreState(state) != null
 
+    /** Puts cookies on file now rather than in a while. */
+    fun flush() = cookies.flush()
+
     fun close() {
+        flush()
         closed = true
         popupLogins.clear().forEach { it.cancel() }
         popup?.destroy()
@@ -147,9 +162,10 @@ class SiteTab(private val activity: Activity, var site: Site, private val prefs:
         web.destroy()
     }
 
-    private fun startAfresh(loads: Boolean = false) {
+    private fun startAfresh(loads: Boolean = false, byPage: Boolean = false) {
         if (loads) loading = 0
         guard.reset()
+        if (!byPage) gate.onAppLoad()
         failedUrl = null
         loggedOutUrl = null
         popupLogins.clear().forEach { it.cancel() } // From the page being left.
@@ -168,6 +184,7 @@ class SiteTab(private val activity: Activity, var site: Site, private val prefs:
     /** A page (or a new address within one) is on screen: remember it, and trust the login again. */
     private fun settled(url: String?) {
         if (url == null || Address.samePage(url, failedUrl) || !Address.samePage(url, web.url)) return
+        gate.onArrived()
         if (!Address.sameOrigin(url, site.url)) return
         guard.onGoodPage(url, site.loginUrl)
         if (problem?.clearsItself == true) {
@@ -192,11 +209,12 @@ class SiteTab(private val activity: Activity, var site: Site, private val prefs:
         if (route == Route.Stay) return false
         loading = -1
         host.onTabChanged(this)
-        // A site in the background doesn't get to pull another one, or the browser, to the front.
-        if (host.isShown(this)) when (route) {
-            is Route.Switch -> host.openSite(route.siteId, uri.toString())
-            Route.Outside -> host.openOutside(uri)
-            else -> Unit
+        if (route == Route.Block) return true
+        val siteId = (route as? Route.Switch)?.siteId
+        when (gate.decide(toListedSite = siteId != null, free = host.canAsk(this))) {
+            LinkGate.Decision.ASK -> host.askToOpen(this, siteId, uri)
+            LinkGate.Decision.OPEN -> host.openOutside(uri)
+            LinkGate.Decision.BLOCK -> if (host.canAsk(this) && gate.tellBlocked()) host.sayBlocked()
         }
         return true
     }
@@ -223,13 +241,17 @@ class SiteTab(private val activity: Activity, var site: Site, private val prefs:
             setGeolocationEnabled(false)
             userAgentString = "$userAgentString SwitchyardApp/${BuildConfig.VERSION_NAME}"
         }
-        CookieManager.getInstance().setAcceptCookie(true)
         // The app's background until the page paints, so dark mode has no white flash.
         web.setBackgroundColor(activity.getColor(R.color.bg))
         web.webViewClient = Client()
         web.webChromeClient = Chrome()
         web.setDownloadListener { url, userAgent, disposition, type, _ -> download(url, userAgent, disposition, type) }
+        web.setOnKeyListener { _, _, event ->
+            if (event.action == KeyEvent.ACTION_DOWN) gate.onTouch()
+            false
+        }
         web.setOnTouchListener { _, event ->
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) gate.onTouch()
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> askWhetherScrolled(event.x, event.y)
                 // Two fingers zoom; they never refresh.
@@ -254,7 +276,9 @@ class SiteTab(private val activity: Activity, var site: Site, private val prefs:
             val url = uri.toString()
             // Frames inside the page load what they like, but don't open apps.
             if (!request.isForMainFrame) return Address.parse(url) == null && uri.scheme !in setOf("about", "data", "blob")
-            if (request.isRedirect && Route.of(url, site, prefs.sites) == Route.Outside && Route.isMove(url, site)) {
+            gate.onNavigation(request.isRedirect, request.hasGesture())
+            // Only right after the user opened the site: a page can't bring this screen up later.
+            if (request.isRedirect && gate.isFirstLoad && Route.of(url, site, prefs.sites) == Route.Outside && Route.isMove(url, site)) {
                 Route.movedAddress(url, site)?.let {
                     fail(Problem.Moved(prefs.lastPage(site), it))
                     return true
@@ -265,12 +289,10 @@ class SiteTab(private val activity: Activity, var site: Site, private val prefs:
             return false
         }
 
-        /** Not on the main thread. Notes which ports are in use, and keeps the phone's files out of reach. */
+        /** Not on the main thread. Keeps other sites and the phone's files out of reach, and notes which ports are in use. */
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             val url = request.url.toString()
-            if (request.url.scheme == "content" || request.url.scheme == "file") {
-                return WebResourceResponse("text/plain", "utf-8", ByteArray(0).inputStream())
-            }
+            blocked(request)?.let { return it }
             ports.onRequest(url, newPage = request.isForMainFrame)
             if (request.isForMainFrame) activity.runOnUiThread { if (!closed) asking(url) }
             return null
@@ -330,7 +352,10 @@ class SiteTab(private val activity: Activity, var site: Site, private val prefs:
         override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, host: String, realm: String?) {
             val name = host.lowercase()
             // Also called for what a page loads in the background, which may be the only thing with a login.
-            val scope = ports.portFor(name)?.let { LoginScope(name, it, realm.orEmpty()) }
+            val port = ports.portFor(name)
+            val owner = LoginOwner.of(name, port, site.url)
+            if (owner == LoginOwner.FOREIGN) return handler.cancel()
+            val scope = if (owner == LoginOwner.OWN) LoginScope(name, port!!, realm.orEmpty()) else null
             val key = LoginKey(name, scope)
             val firstTry = handler.useHttpAuthUsernamePassword()
             if (!firstTry && scope != null) logins.markRefused(scope)
@@ -352,6 +377,12 @@ class SiteTab(private val activity: Activity, var site: Site, private val prefs:
         }
     }
 
+    /** The answer in place of a request the site may not make, or null when it may. Any thread. */
+    private fun blocked(request: WebResourceRequest): WebResourceResponse? =
+        if (!RequestRule.isBlocked(request.url.toString(), ownOrigin, Prefs.listedOrigins)) null
+        // As a page (a form sent to another site), it should say why it is empty.
+        else Profiles.blockedResponse(if (request.isForMainFrame) activity.getString(R.string.blocked_page) else "")
+
     private inner class Chrome : WebChromeClient() {
         override fun onProgressChanged(view: WebView, newProgress: Int) {
             if (loading < 0) return
@@ -360,7 +391,7 @@ class SiteTab(private val activity: Activity, var site: Site, private val prefs:
         }
 
         override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean =
-            host.chooseFiles(callback, params.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
+            host.isShown(this@SiteTab) && host.chooseFiles(callback, params.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
 
         override fun onPermissionRequest(request: PermissionRequest) = request.deny()
 
@@ -381,9 +412,11 @@ class SiteTab(private val activity: Activity, var site: Site, private val prefs:
 
         /** Links that want a new window follow the same rules as any other link. */
         override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
-            if (!isUserGesture) return false
+            if (!isUserGesture || !host.isShown(this@SiteTab)) return false
+            gate.onWindow()
             popup?.destroy()
-            val probe = WebView(activity)
+            // The new window belongs to the page that opened it, so to the same storage.
+            val probe = WebView(activity).also { Profiles.attach(it, site) }
             popup = probe
             fun done() = probe.post {
                 if (popup === probe) {
@@ -392,11 +425,18 @@ class SiteTab(private val activity: Activity, var site: Site, private val prefs:
                 }
             }
             probe.webViewClient = object : WebViewClient() {
+                private var first = true
+
                 override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
-                    if (!handledElsewhere(request.url)) load(request.url.toString())
+                    // The tap that opened the window counts for its first address only.
+                    if (!first) gate.onNavigation(request.isRedirect, request.hasGesture())
+                    first = false
+                    if (!handledElsewhere(request.url)) load(request.url.toString(), byPage = true)
                     done()
                     return true
                 }
+
+                override fun shouldInterceptRequest(v: WebView, request: WebResourceRequest) = blocked(request)
 
                 override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
                     done()
@@ -422,7 +462,7 @@ class SiteTab(private val activity: Activity, var site: Site, private val prefs:
         when {
             url.startsWith("blob:") -> readBlob(url, type)
             url.startsWith("data:") -> host.saveDataUrl(url, type)
-            Address.parse(url) != null -> host.download(url, userAgent, disposition, type)
+            Address.parse(url) != null -> host.download(this, url, userAgent, disposition, type)
             else -> host.downloadFailed(R.string.download_unknown)
         }
     }

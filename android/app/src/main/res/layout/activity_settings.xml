@@ -18,6 +18,23 @@
             android:textSize="26sp"
             android:textStyle="bold" />
 
+        <LinearLayout
+            android:id="@+id/shared_storage"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                style="@style/Label"
+                android:text="@string/shared_storage_title"
+                android:textColor="@color/error" />
+
+            <TextView
+                style="@style/Hint"
+                android:text="@string/shared_storage_text" />
+        </LinearLayout>
+
         <TextView
             style="@style/Label"
             android:text="@string/list_label" />

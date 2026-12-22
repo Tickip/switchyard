@@ -24,7 +24,7 @@
     <string name="no_sites_title">No sites yet</string>
     <string name="no_sites_text">Add the first one, or bring in a saved list from Settings.</string>
     <string name="delete_title">Delete %1$s?</string>
-    <string name="delete_message">It comes off your list, and its saved pop-up login is forgotten. The website itself isn\'t touched.</string>
+    <string name="delete_message">It comes off your list, and its logins and data are removed from this phone. The website itself isn\'t touched.</string>
     <string name="site_gone">That site is no longer in Switchyard</string>
     <string name="home_not_supported">Your home screen doesn\'t accept icons from apps</string>
 
@@ -75,9 +75,23 @@
     <string name="no_app_for">No app can open %1$s</string>
     <string name="no_file_picker">No app on this phone can pick files</string>
 
+    <!-- Links that lead away from a site -->
+    <string name="link_title">Open %1$s?</string>
+    <string name="link_text">“%1$s” wants to open “%2$s” at this address:\n\n%3$s</string>
+    <string name="link_title_outside">Open your browser?</string>
+    <string name="link_text_outside">“%1$s” sends you to an address that isn\'t on your list:\n\n%2$s</string>
+    <string name="link_open">Open</string>
+    <string name="link_blocked">This page tried to open something else by itself. Switchyard stopped it.</string>
+    <string name="blocked_page">Switchyard stopped this: a site can\'t send forms to another site on your list. Go back to return.</string>
+
+    <!-- When the phone can't keep sites apart -->
+    <string name="shared_storage_title">Your sites share their logins</string>
+    <string name="shared_storage_text">This phone\'s Android System WebView is too old to keep sites apart. Sites on the same machine could read each other\'s logins. Update Android System WebView (and Chrome) in the Play Store, then restart Switchyard.</string>
+
     <!-- The username and password box -->
     <string name="login_title">Log in</string>
     <string name="login_message">%1$s asks for a username and password.</string>
+    <string name="login_unsure">Something on %1$s asks for a username and password. Switchyard can\'t tell which site on that machine it is, so only log in if you expected this.</string>
     <string name="login_wrong">%1$s didn\'t accept that login. Please try again.</string>
     <string name="login_go">Log in</string>
     <string name="user">Username</string>
@@ -97,6 +111,7 @@
     <string name="download_refused">%1$s wasn\'t saved: the site refused it (error %2$d).</string>
     <string name="download_login">%1$s wasn\'t saved: the site wants you to log in first. Reload the page, log in, and try again.</string>
     <string name="download_got_page">%1$s wasn\'t saved: the site sent a web page instead of the file. You may have to log in again.</string>
+    <string name="download_other_site">%1$s wasn\'t saved: it is on another site in your list. Open that site and download it there.</string>
     <string name="download_certificate">%1$s wasn\'t saved: the phone doesn\'t trust that site\'s security certificate.</string>
     <string name="download_storage">%1$s wasn\'t saved: the phone couldn\'t write it. Is there enough free space?</string>
     <string name="download_blob_failed">The file wasn\'t saved: the page didn\'t hand it over. Try again, or use a browser.</string>

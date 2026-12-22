@@ -15,7 +15,9 @@ import javax.crypto.spec.GCMParameterSpec
 /**
  * Logins typed into pop-up login boxes. Remembered ones are encrypted with a key that
  * never leaves the phone's keystore, and tied to their [LoginScope]: the scope is part of
- * the encryption, so a stored login can't be moved to another address. Main thread, except [find].
+ * the encryption, so a stored login can't be moved to another address. Callers only ask for
+ * scopes on the site's own host and port ([LoginOwner]), so no site gets another one's
+ * login. Main thread, except [find].
  */
 class LoginStore(context: Context) {
     private val app = context.applicationContext

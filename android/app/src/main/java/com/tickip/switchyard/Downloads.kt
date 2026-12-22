@@ -38,6 +38,9 @@ object Downloads {
         var percent = -1
     }
 
+    /** The site a download belongs to, and all it may use. */
+    private class Source(val siteUrl: String, val cookies: CookieManager, val logins: LoginStore, val userAgent: String?)
+
     /** An outcome to tell the user about, as a string resource and what to fill in after the name. */
     private class Failure(val messageRes: Int, vararg val args: Any) : Exception()
     private class Cancelled : Exception()
@@ -63,10 +66,12 @@ object Downloads {
 
     fun cancelAll() = jobs.forEach { it.cancelled.set(true) }
 
-    fun start(context: Context, url: String, userAgent: String?, contentDisposition: String?, mimeType: String?) {
+    /** [site] is the one the page belongs to; only its cookies and its login are used. */
+    fun start(context: Context, site: Site, url: String, userAgent: String?, contentDisposition: String?, mimeType: String?) {
         val name = DownloadRules.fileName(url, contentDisposition, extension(mimeType))
         val logins = LoginStore(context)
-        run(context, name) { job -> fetch(job, url, userAgent, mimeType, logins) }
+        val from = Source(site.url, Profiles.cookies(site), logins, userAgent)
+        run(context, name) { job -> fetch(job, url, from, mimeType) }
     }
 
     /** Files the page made itself, handed over as a data: address. */
@@ -131,16 +136,20 @@ object Downloads {
 
     // ── on the download thread ───────────────────────────────────────
 
-    /** Follows redirects by hand, so each address gets only its own cookies and its own login. */
-    private fun fetch(job: Job, start: String, userAgent: String?, expectedType: String?, logins: LoginStore) {
+    /**
+     * Follows redirects by hand: every step has to be one the site may load from, and only the
+     * site's own address gets its login.
+     */
+    private fun fetch(job: Job, start: String, from: Source, expectedType: String?) {
         var url = start
         repeat(MAX_REDIRECTS + 1) {
-            var conn = open(url, userAgent, null)
+            if (RequestRule.isBlocked(url, Address.origin(from.siteUrl), Prefs.listedOrigins)) throw Failure(R.string.download_other_site)
+            var conn = open(url, from, null)
             try {
                 if (conn.responseCode == 401) {
-                    val auth = authorization(conn, url, logins) ?: throw Failure(R.string.download_login)
+                    val auth = authorization(conn, url, from) ?: throw Failure(R.string.download_login)
                     conn.disconnect()
-                    conn = open(url, userAgent, auth)
+                    conn = open(url, from, auth)
                 }
                 val code = conn.responseCode
                 val next = conn.getHeaderField("Location")
@@ -164,7 +173,7 @@ object Downloads {
         throw Failure(R.string.download_failed)
     }
 
-    private fun open(url: String, userAgent: String?, authorization: String?): HttpURLConnection {
+    private fun open(url: String, from: Source, authorization: String?): HttpURLConnection {
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.instanceFollowRedirects = false
         conn.connectTimeout = CONNECT_MS
@@ -172,17 +181,21 @@ object Downloads {
         conn.useCaches = false
         // As it is: compressed answers would hide the size and could be cut short unnoticed.
         conn.setRequestProperty("Accept-Encoding", "identity")
-        userAgent?.let { conn.setRequestProperty("User-Agent", it) }
-        CookieManager.getInstance().getCookie(url)?.let { conn.setRequestProperty("Cookie", it) }
+        from.userAgent?.let { conn.setRequestProperty("User-Agent", it) }
+        if (RequestRule.mayCarryCookies(url, from.siteUrl)) {
+            from.cookies.getCookie(url)?.let { conn.setRequestProperty("Cookie", it) }
+        }
         authorization?.let { conn.setRequestProperty("Authorization", it) }
         return conn
     }
 
-    /** The answer to a pop-up login, only from a login typed for this very host, port and realm. */
-    private fun authorization(conn: HttpURLConnection, url: String, logins: LoginStore): String? {
+    /** The answer to a pop-up login, only at the site's own address. */
+    private fun authorization(conn: HttpURLConnection, url: String, from: Source): String? {
         val headers = conn.headerFields.filterKeys { it.equals("WWW-Authenticate", true) }.values.flatten()
         val challenge = HttpAuth.pick(HttpAuth.parse(headers)) ?: return null
         val at = Address.parse(url) ?: return null
+        if (!Address.sameOrigin(url, from.siteUrl)) return null
+        val logins = from.logins
         val scope = LoginScope(at.host, at.port, challenge.realm)
         if (logins.wasRefused(scope)) return null
         val login = logins.find(scope) ?: return null

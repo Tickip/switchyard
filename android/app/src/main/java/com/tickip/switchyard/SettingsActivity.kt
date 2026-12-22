@@ -35,6 +35,7 @@ class SettingsActivity : Activity() {
         findViewById<Button>(R.id.import_list).setOnClickListener {
             pickFile(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), REQUEST_IMPORT)
         }
+        if (!Profiles.supported) findViewById<View>(R.id.shared_storage).visibility = View.VISIBLE
         setUpForget()
         setUpUpdateCheck()
     }
@@ -165,6 +166,7 @@ class SettingsActivity : Activity() {
         if (known != null && prefs.availableVersionCode > BuildConfig.VERSION_CODE) offer(known)
 
         updateNow.setOnClickListener {
+            UpdateInstall.requested = true
             startActivity(
                 Intent(this, MainActivity::class.java)
                     .setAction(MainActivity.ACTION_INSTALL_UPDATE)

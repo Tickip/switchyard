@@ -26,7 +26,7 @@ object SiteFile {
     // ── the phone's own copy ─────────────────────────────────────────
 
     fun encode(sites: List<Site>): String = JSONArray().apply {
-        sites.forEach { put(json(it).put("id", it.id)) }
+        sites.forEach { put(json(it).put("id", it.id).put("storage", it.storage)) }
     }.toString()
 
     fun decode(text: String?): List<Site> = try {
@@ -34,7 +34,7 @@ object SiteFile {
         (0 until array.length()).mapNotNull { i ->
             val o = array.opt(i) as? JSONObject
             val id = o?.opt("id") as? String
-            if (o == null || id.isNullOrEmpty()) null else read(o, id)
+            if (o == null || id.isNullOrEmpty()) null else read(o, id)?.copy(storage = o.opt("storage") as? String ?: "")
         }.distinctBy { it.id }
     } catch (_: JSONException) {
         emptyList()

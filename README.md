@@ -18,15 +18,18 @@ no signing key, password or token is stored in it or its history.
 - **Logins.** Website logins are kept as in a browser. For sites that ask with
   a pop-up box, the app can remember the username and password. They are
   encrypted with a key from the phone's own keystore, and only used for that
-  same host, port and login area. Forget them under **Edit site** or
+  site's own host and port, and the same login area. Forget them under **Edit site** or
   **Settings**.
 - **Login page.** Some sites only say "unauthorized" when you're logged out.
   Fill in the site's **Login page address** and the app opens it for you.
 - **Files.** Upload any kind of file, and download to the phone's Downloads
   folder.
 - **Pull down to refresh** at the very top of a page, with a switch per site.
+- **Every site on its own.** Each site has its own cookies, logins and stored
+  data, also when several run on one machine under different ports.
 - **Links** within a site stay there. A link to another site in your list
-  swaps to that site. All others open in your browser.
+  asks first, naming both sites and the address. All others open in your
+  browser when you tap them. A page can't do either by itself.
 - **Home screen icons.** Give a site its own icon that opens the app right there.
 - **Save the list to a file** and bring it back, on this phone or another one.
   The file holds names, addresses and settings, never passwords or logins.
@@ -43,9 +46,44 @@ use the camera, microphone or location through it.
 - A site with a certificate the phone doesn't trust is blocked. If you made
   the certificate yourself, install it in the phone's security settings; the
   app accepts those.
-- For a pop-up login, Android tells the app the host but not the port. The
-  app works the port out from what the page loaded. When more than one port of
-  that host is in use, it asks each time and doesn't offer to remember.
+- **Separate storage.** Each site has its own WebView profile: cookies,
+  databases, cache and service workers. Entries with the same scheme, host and
+  port are one website and share one. Deleting a site, or moving it to another
+  address, removes its data. Android may only allow part of that while the app
+  runs; the rest goes the next time it starts.
+- This needs an up-to-date Android System WebView. With an older one all sites
+  share one storage, as browsers do for one machine; the app then says so
+  once, and permanently in **Settings**.
+- **Requests between your sites.** A page can't load anything (images, frames,
+  scripts, background requests, forms) from another site in your list.
+- **Pop-up logins** only work for a site's own host and port. Android tells the
+  app the host but not the port, so the app works the port out from what the
+  page loaded. When more than one port of that host is in use, it asks each
+  time, says so, and never sends a saved login.
+- **Downloads** use only the cookies and login of the site they started from,
+  and stop when they are sent on to another site in your list.
+- The step from 0.1.0 to 0.1.1 removes the old shared cookies, so you log in to
+  your sites once more.
+
+What this does not cover:
+
+- WebSockets, and requests that a server redirects to another of your sites,
+  are not seen by the app and so not blocked. They do go out without the other
+  site's cookies.
+- Addresses that aren't on your list are not blocked, and that includes another
+  name for a listed one (`nas.local` and `192.0.2.10`, say). A site can still
+  reach other devices on your network that way, as in any browser.
+- Cookies don't know about ports. When a page loads something from another port
+  of its own host that isn't on your list, its own cookies go along.
+- Because of redirects the app can't see, the port it works out for a pop-up
+  login can be wrong when a site itself passes requests on to another port.
+- A form that a page sends to an address that isn't on your list opens inside
+  the app rather than in your browser.
+- The sites may share one browser process. Separate storage guards against what
+  pages are normally able to do, not against a flaw in the browser engine
+  itself, so keep Android System WebView up to date.
+- A password manager fills in by host, and may offer one site's password on
+  another port of the same machine.
 
 ### Limits
 
@@ -84,7 +122,7 @@ cd android
 ```
 
 The version is set once, in `android/app/build.gradle.kts`. The app's rules
-(what a link does, which sites stay loaded, when a login is used, what a list
+(what a link does, how sites are kept apart, which sites stay loaded, when a login is used, what a list
 file may contain) are plain Kotlin with tests that need no phone.
 
 ### Release signing

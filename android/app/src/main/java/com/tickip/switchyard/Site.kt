@@ -10,6 +10,8 @@ data class Site(
     val pullToRefresh: Boolean = true,
     /** Index into [Site.COLORS]. */
     val color: Int = 0,
+    /** The name of the site's own storage; see [SiteStorage]. Filled in when the list is saved, never exported. */
+    val storage: String = "",
 ) {
     /** The first letter or digit of the name, for the icon. */
     val letter: String
