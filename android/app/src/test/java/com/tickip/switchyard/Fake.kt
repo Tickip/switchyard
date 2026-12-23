@@ -15,6 +15,10 @@ class Fake(val answer: (path: String, headers: Map<String, String>) -> String) {
         thread(isDaemon = true) {
             while (!socket.isClosed) {
                 val client = try { socket.accept() } catch (_: Exception) { break }
+                if (socket.isClosed) { // One more can get in while it closes.
+                    client.close()
+                    break
+                }
                 thread(isDaemon = true) {
                     try {
                         client.use {
