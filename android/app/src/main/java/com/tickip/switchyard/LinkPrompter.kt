@@ -2,8 +2,9 @@ package com.tickip.switchyard
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.text.format.Formatter
 
-/** The boxes a page can bring up: "Open it?" before it leads to another site ([LinkGate] decides when), and whether it may show notifications. One at a time. */
+/** The boxes a page can bring up: "Open it?" before it leads to another site ([LinkGate] decides when), whether it may show notifications, and whether it may save a file ([DownloadGate]). One at a time. */
 class LinkPrompter(private val activity: Activity) {
     private var dialog: AlertDialog? = null
     val isUp: Boolean get() = dialog != null
@@ -32,6 +33,21 @@ class LinkPrompter(private val activity: Activity) {
         ) { done(answer) }
     }
 
+    /** [answer] isn't called when the box is only taken away. */
+    fun askDownload(site: Site, file: FileOffer, answer: (Boolean) -> Unit) {
+        val size = if (file.size > 0) Formatter.formatShortFileSize(activity, file.size) else activity.getString(R.string.download_size_unknown)
+        val text = activity.getString(R.string.download_ask_text, site.name, file.name, size, file.from)
+        show(
+            AlertDialog.Builder(activity)
+                .setTitle(if (file.installable) R.string.download_ask_app_title else R.string.download_ask_title)
+                .setMessage(if (file.installable) text + "\n\n" + activity.getString(R.string.download_ask_app_text) else text)
+                .setPositiveButton(R.string.download_yes) { _, _ -> answer(true) }
+                .setNegativeButton(R.string.cancel) { d, _ -> d.cancel() }
+                .setOnCancelListener { answer(false) },
+        )
+        dialog?.holdYes()
+    }
+
     private fun show(box: AlertDialog.Builder, closed: () -> Unit = {}) {
         if (dialog != null || activity.isFinishing) return closed()
         dialog = box
@@ -46,4 +62,11 @@ class LinkPrompter(private val activity: Activity) {
         dialog?.dismiss()
         dialog = null
     }
+}
+
+/** A box can come up right under a finger that was about to tap the page, so its yes waits a moment. */
+fun AlertDialog.holdYes() {
+    val yes = getButton(AlertDialog.BUTTON_POSITIVE) ?: return
+    yes.isEnabled = false
+    yes.postDelayed({ yes.isEnabled = true }, 700)
 }

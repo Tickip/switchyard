@@ -28,14 +28,52 @@ object PopupRule {
     enum class Action { USE_SAVED, ASK, REFUSE }
 
     /**
-     * [firstTry] is Android's word that nothing was refused for this request yet, and
-     * [refusedBefore] that this very login was turned down earlier. Either way it is not
-     * sent again. [cancelled]: the user said no on this page, so don't keep asking.
+     * [firstTry] is Android's word that nothing was refused for this request yet, and [ready]
+     * that there is a login which may go out without asking ([LoginsInUse.maySend]).
+     * [cancelled]: the user said no on this page, so don't keep asking.
      */
-    fun decide(firstTry: Boolean, hasSaved: Boolean, refusedBefore: Boolean, cancelled: Boolean): Action = when {
-        firstTry && hasSaved && !refusedBefore -> Action.USE_SAVED
+    fun decide(firstTry: Boolean, ready: Boolean, cancelled: Boolean): Action = when {
+        firstTry && ready -> Action.USE_SAVED
         cancelled -> Action.REFUSE
         else -> Action.ASK
+    }
+}
+
+/** What happened with pop-up logins since the app started; gone when it is closed. Any thread. */
+class LoginsInUse {
+    private val logins = mutableMapOf<LoginScope, Login>()
+    private val approved = mutableSetOf<LoginScope>()
+    private val refused = mutableSetOf<LoginScope>()
+
+    @Synchronized fun login(scope: LoginScope): Login? = logins[scope]
+
+    /** The user tapped "Log in" with [login]. [secure]: the site is on https. */
+    @Synchronized
+    fun use(scope: LoginScope, login: Login, secure: Boolean) {
+        logins[scope] = login
+        refused -= scope
+        if (secure) approved -= scope else approved += scope
+    }
+
+    /** The site turned the login down: it isn't sent again until the user logs in anew. */
+    @Synchronized fun refuse(scope: LoginScope) { refused += scope }
+
+    @Synchronized fun wasRefused(scope: LoginScope) = scope in refused
+
+    /**
+     * Whether a login may go out without a box. Nothing proves who answers at an http address,
+     * nor can the app see in what form Android would send the login, so there the user has to
+     * have said yes since the app started.
+     */
+    @Synchronized fun maySend(scope: LoginScope, secure: Boolean) = scope !in refused && (secure || scope in approved)
+
+    @Synchronized fun any(which: (LoginScope) -> Boolean) = logins.keys.any(which)
+
+    @Synchronized
+    fun forget(which: (LoginScope) -> Boolean) {
+        logins.keys.removeAll { which(it) }
+        approved.removeAll { which(it) }
+        refused.removeAll { which(it) }
     }
 }
 

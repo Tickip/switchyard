@@ -10,12 +10,62 @@ import org.junit.Test
 
 class HttpAuthTest {
     @Test fun savedLoginIsTriedOnceThenAsked() {
-        assertEquals(Action.USE_SAVED, PopupRule.decide(firstTry = true, hasSaved = true, refusedBefore = false, cancelled = false))
-        assertEquals(Action.ASK, PopupRule.decide(firstTry = false, hasSaved = true, refusedBefore = true, cancelled = false))
-        assertEquals(Action.ASK, PopupRule.decide(firstTry = true, hasSaved = true, refusedBefore = true, cancelled = false))
-        assertEquals(Action.ASK, PopupRule.decide(firstTry = true, hasSaved = false, refusedBefore = false, cancelled = false))
-        assertEquals(Action.REFUSE, PopupRule.decide(firstTry = true, hasSaved = false, refusedBefore = false, cancelled = true))
-        assertEquals(Action.REFUSE, PopupRule.decide(firstTry = false, hasSaved = true, refusedBefore = true, cancelled = true))
+        assertEquals(Action.USE_SAVED, PopupRule.decide(firstTry = true, ready = true, cancelled = false))
+        assertEquals(Action.ASK, PopupRule.decide(firstTry = false, ready = true, cancelled = false))
+        assertEquals(Action.ASK, PopupRule.decide(firstTry = true, ready = false, cancelled = false))
+        assertEquals(Action.REFUSE, PopupRule.decide(firstTry = true, ready = false, cancelled = true))
+        assertEquals(Action.REFUSE, PopupRule.decide(firstTry = false, ready = true, cancelled = true))
+    }
+
+    private val login = Login("me", "secret")
+    private val router = LoginScope("192.0.2.10", 80, "Router")
+
+    @Test fun onHttpALoginNeedsAYesOncePerRun() {
+        val run = LoginsInUse()
+        assertFalse(run.maySend(router, secure = false))
+        assertTrue(run.maySend(router, secure = true))
+        run.use(router, login, secure = false)
+        assertTrue(run.maySend(router, secure = false))
+        assertEquals(login, run.login(router))
+        // The yes is for this login area only, and a new run starts without it.
+        assertFalse(run.maySend(router.copy(realm = "Other"), secure = false))
+        assertFalse(run.maySend(router.copy(port = 81), secure = false))
+        assertFalse(run.maySend(router.copy(host = "192.0.2.11"), secure = false))
+        assertFalse(LoginsInUse().maySend(router, secure = false))
+    }
+
+    @Test fun aLoginUsedOnHttpsIsNoYesForHttp() {
+        val run = LoginsInUse()
+        run.use(router, login, secure = true)
+        assertFalse(run.maySend(router, secure = false))
+        run.use(router, login, secure = false)
+        run.use(router, Login("me", "newer"), secure = true)
+        assertFalse(run.maySend(router, secure = false))
+    }
+
+    @Test fun aRefusedLoginWaitsForANewOne() {
+        for (secure in listOf(true, false)) {
+            val run = LoginsInUse()
+            run.use(router, login, secure)
+            run.refuse(router)
+            assertTrue(run.wasRefused(router))
+            assertFalse(run.maySend(router, secure))
+            run.use(router, Login("me", "right"), secure)
+            assertFalse(run.wasRefused(router))
+            assertTrue(run.maySend(router, secure))
+        }
+    }
+
+    @Test fun forgettingTakesTheYesAlong() {
+        val run = LoginsInUse()
+        val other = router.copy(host = "192.0.2.11")
+        run.use(router, login, secure = false)
+        run.use(other, login, secure = false)
+        run.forget { it == router }
+        assertFalse(run.maySend(router, secure = false))
+        assertNull(run.login(router))
+        assertTrue(run.maySend(other, secure = false))
+        assertFalse(run.any { it == router })
     }
 
     @Test fun scopeIsHostPortAndRealm() {
@@ -115,7 +165,7 @@ class HttpAuthTest {
         assertNull(q.next())
         // The page keeps asking in the background: refused without a box.
         assertTrue(q.isCancelled(api))
-        assertEquals(Action.REFUSE, PopupRule.decide(firstTry = true, hasSaved = false, refusedBefore = false, cancelled = q.isCancelled(api)))
+        assertEquals(Action.REFUSE, PopupRule.decide(firstTry = true, ready = false, cancelled = q.isCancelled(api)))
         assertFalse(q.isCancelled(api.copy(scope = null)))
         q.newPage()
         assertFalse(q.isCancelled(api))

@@ -68,6 +68,8 @@ object Address {
 
     fun sameOrigin(a: String?, b: String?): Boolean = origin(a).let { it != null && it == origin(b) }
 
+    fun isHttps(url: String?): Boolean = parse(url)?.scheme == "https"
+
     /**
      * What was typed, as an address the app can open: "192.0.2.10:8080" becomes
      * "http://192.0.2.10:8080/". Null when it cannot be one. A name and password

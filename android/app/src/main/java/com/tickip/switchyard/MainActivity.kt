@@ -457,7 +457,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         askingAndroid = null
     }
 
-    override fun sayBlocked() = Toast.makeText(this, R.string.link_blocked, Toast.LENGTH_SHORT).show()
+    override fun sayBlocked(messageRes: Int) = Toast.makeText(this, messageRes, Toast.LENGTH_SHORT).show()
 
     /** Once, and always in Settings: this phone can't keep the sites' logins apart. */
     private fun tellAboutSharedStorage() {
@@ -512,7 +512,22 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     }
 
     override fun askLogin(tab: SiteTab) {
-        if (shown === tab) prompter.showNext(tab)
+        if (shown === tab && !links.isUp) prompter.showNext(tab)
+    }
+
+    override fun askDownload(tab: SiteTab) {
+        if (!canAsk(tab)) return
+        val file = tab.downloads.next() ?: return
+        links.askDownload(tab.site, file) { tab.downloadAnswered(file, it) }
+    }
+
+    /** The screen is free again, whatever box was in front of it: on to what else waits for an answer. */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        val tab = shown
+        if (!hasFocus || tab == null) return
+        askLogin(tab)
+        askDownload(tab)
     }
 
     /** Any kind of file: sites often name types (".abc") the phone's file picker doesn't know, which would hide them. */
@@ -548,10 +563,10 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         callback.onReceiveValue(safe.toTypedArray().takeIf { it.isNotEmpty() })
     }
 
-    override fun download(tab: SiteTab, url: String, userAgent: String?, contentDisposition: String?, mimeType: String?) =
-        Downloads.start(this, tab.site, url, userAgent, contentDisposition, mimeType)
+    override fun download(tab: SiteTab, url: String, name: String, userAgent: String?, mimeType: String?) =
+        Downloads.start(this, tab.site, url, name, userAgent, mimeType)
 
-    override fun saveDataUrl(dataUrl: String, mimeType: String?) = Downloads.saveDataUrl(this, dataUrl, mimeType)
+    override fun saveDataUrl(dataUrl: String, name: String) = Downloads.saveDataUrl(this, dataUrl, name)
 
     override fun downloadFailed(messageRes: Int) = onDownloadResult(getString(messageRes), ok = false)
 

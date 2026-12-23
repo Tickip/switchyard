@@ -10,14 +10,17 @@ import org.json.JSONObject
  * never leaves the phone's keystore, and tied to their [LoginScope]: the scope is part of
  * the encryption, so a stored login can't be moved to another address. Callers only ask for
  * scopes on the site's own host and port ([LoginOwner]), so no site gets another one's
- * login. Main thread, except [find] and [findRemembered].
+ * login. Main thread, except [find], [toSend] and [findRemembered].
  */
 class LoginStore(context: Context) {
     private val app = context.applicationContext
     private val sp = app.getSharedPreferences("logins", Context.MODE_PRIVATE)
 
-    /** The login to use for [scope]: the one typed since the app started, else the remembered one. */
-    fun find(scope: LoginScope): Login? = synchronized(session) { session[scope] } ?: remembered(scope)
+    /** The login for [scope]: the one used since the app started, else the remembered one. */
+    fun find(scope: LoginScope): Login? = inUse.login(scope) ?: remembered(scope)
+
+    /** The same, when it may go out without asking; see [LoginsInUse.maySend]. */
+    fun toSend(scope: LoginScope, secure: Boolean): Login? = if (inUse.maySend(scope, secure)) find(scope) else null
 
     /** For checks in the background: only what was remembered on purpose, never what was typed for now. */
     fun findRemembered(scope: LoginScope): SavedLogin? =
@@ -28,11 +31,8 @@ class LoginStore(context: Context) {
     fun isRemembered(scope: LoginScope) = sp.contains(scope.encode())
 
     /** Keeps [login] while the app runs, and on the phone when [remember]; otherwise an older remembered one goes. */
-    fun save(scope: LoginScope, login: Login, remember: Boolean): Boolean {
-        synchronized(session) {
-            session[scope] = login
-            refused.remove(scope)
-        }
+    fun save(scope: LoginScope, login: Login, remember: Boolean, secure: Boolean): Boolean {
+        inUse.use(scope, login, secure)
         val key = scope.encode()
         if (!remember) {
             sp.edit().remove(key).apply()
@@ -44,22 +44,21 @@ class LoginStore(context: Context) {
         return sealed != null
     }
 
-    /** The site turned this login down: it isn't sent again until a new one is typed. */
-    fun markRefused(scope: LoginScope) = synchronized(session) { refused.add(scope); Unit }
+    /** The user lets [login], as it was saved, go to an http site. What is stored stays as it is. */
+    fun approve(scope: LoginScope, login: Login) = inUse.use(scope, login, secure = false)
 
-    fun wasRefused(scope: LoginScope) = synchronized(session) { scope in refused }
+    fun markRefused(scope: LoginScope) = inUse.refuse(scope)
+
+    fun wasRefused(scope: LoginScope) = inUse.wasRefused(scope)
 
     fun hasAny(which: (LoginScope) -> Boolean = { true }) =
-        sp.all.keys.any { k -> LoginScope.decode(k)?.let(which) == true } || synchronized(session) { session.keys.any(which) }
+        sp.all.keys.any { k -> LoginScope.decode(k)?.let(which) == true } || inUse.any(which)
 
     fun forget(which: (LoginScope) -> Boolean = { true }) {
         val edit = sp.edit()
         sp.all.keys.filter { k -> LoginScope.decode(k).let { it == null || which(it) } }.forEach { edit.remove(it) }
         edit.apply()
-        synchronized(session) {
-            session.keys.removeAll { which(it) }
-            refused.removeAll { which(it) }
-        }
+        inUse.forget(which)
         WebViewDatabase.getInstance(app).clearHttpAuthUsernamePassword()
     }
 
@@ -74,8 +73,7 @@ class LoginStore(context: Context) {
     }
 
     private companion object {
-        // Shared by every screen of the running app; also the lock for both.
-        val session = mutableMapOf<LoginScope, Login>()
-        val refused = mutableSetOf<LoginScope>()
+        // Shared by every screen of the running app.
+        val inUse = LoginsInUse()
     }
 }

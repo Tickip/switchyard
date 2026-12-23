@@ -33,7 +33,7 @@ object Downloads {
         fun onDownloadResult(text: String, ok: Boolean)
     }
 
-    private class Job(val name: String) {
+    private class Job(val name: String, val work: (Job) -> Unit) {
         val cancelled = AtomicBoolean(false)
         var percent = -1
     }
@@ -50,7 +50,7 @@ object Downloads {
     private const val MAX_REDIRECTS = 10
 
     private val main = Handler(Looper.getMainLooper())
-    private val jobs = mutableListOf<Job>()
+    private val line = DownloadLine<Job>()
     private val unseen = mutableListOf<Pair<String, Boolean>>()
     @SuppressLint("StaticFieldLeak") // The application context, which lives as long as this does.
     private lateinit var app: Context
@@ -59,30 +59,33 @@ object Downloads {
         set(value) {
             field = value
             if (value == null) return
-            if (jobs.isNotEmpty()) report()
+            if (line.all.isNotEmpty()) report()
             unseen.forEach { value.onDownloadResult(it.first, it.second) }
             unseen.clear()
         }
 
-    fun cancelAll() = jobs.forEach { it.cancelled.set(true) }
+    fun cancelAll() {
+        line.cancel().forEach { it.cancelled.set(true) }
+        report()
+    }
+
+    /** The name a file will be saved under. */
+    fun nameFor(url: String, contentDisposition: String?, mimeType: String?): String =
+        DownloadRules.fileName(url, contentDisposition, extension(mimeType))
 
     /** [site] is the one the page belongs to; only its cookies and its login are used. */
-    fun start(context: Context, site: Site, url: String, userAgent: String?, contentDisposition: String?, mimeType: String?) {
-        val name = DownloadRules.fileName(url, contentDisposition, extension(mimeType))
+    fun start(context: Context, site: Site, url: String, name: String, userAgent: String?, mimeType: String?) {
         val logins = LoginStore(context)
         val from = Source(site.url, Profiles.cookies(site), logins, userAgent)
         run(context, name) { job -> fetch(job, url, from, mimeType) }
     }
 
     /** Files the page made itself, handed over as a data: address. */
-    fun saveDataUrl(context: Context, dataUrl: String, mimeType: String?) {
-        val meta = dataUrl.substringBefore(',').removePrefix("data:")
-        val type = mimeType?.ifEmpty { null } ?: meta.substringBefore(';')
-        val name = DownloadRules.fileName("", null, extension(type))
+    fun saveDataUrl(context: Context, dataUrl: String, name: String) {
         run(context, name) { job ->
             val payload = dataUrl.substringAfter(',', "")
             val bytes = try {
-                if (meta.endsWith(";base64", true)) Base64.decode(Uri.decode(payload), Base64.DEFAULT) else Uri.decode(payload).toByteArray()
+                if (dataUrl.substringBefore(',').endsWith(";base64", true)) Base64.decode(Uri.decode(payload), Base64.DEFAULT) else Uri.decode(payload).toByteArray()
             } catch (_: IllegalArgumentException) {
                 throw Failure(R.string.download_failed)
             }
@@ -94,22 +97,27 @@ object Downloads {
 
     private fun run(context: Context, name: String, work: (Job) -> Unit) {
         app = context.applicationContext
-        val job = Job(name)
-        jobs += job
+        if (!line.add(Job(name, work))) return tell(app.getString(R.string.download_too_many, name), ok = false)
+        startNext()
         report()
+    }
+
+    private fun startNext() {
+        val job = line.next() ?: return
         Thread {
             val failure = try {
-                work(job)
+                job.work(job)
                 null
             } catch (e: Exception) {
                 e
             }
             main.post { finish(job, failure) }
-        }.apply { isDaemon = true; this.name = "download" }.start()
+        }.apply { isDaemon = true; name = "download" }.start()
     }
 
     private fun finish(job: Job, failure: Exception?) {
-        jobs -= job
+        line.done(job)
+        startNext()
         report()
         val text = when (failure) {
             null -> app.getString(R.string.download_done, job.name)
@@ -118,11 +126,16 @@ object Downloads {
             is SSLException -> app.getString(R.string.download_certificate, job.name)
             else -> app.getString(R.string.download_failed, job.name)
         }
+        tell(text, failure == null)
+    }
+
+    private fun tell(text: String, ok: Boolean) {
         val l = listener
-        if (l != null) l.onDownloadResult(text, failure == null) else unseen += text to (failure == null)
+        if (l != null) l.onDownloadResult(text, ok) else unseen += text to ok
     }
 
     private fun report() {
+        val jobs = line.all
         val one = jobs.singleOrNull()
         listener?.onDownloadProgress(
             when {
@@ -188,16 +201,13 @@ object Downloads {
         return conn
     }
 
-    /** The answer to a pop-up login, only at the site's own address. */
+    /** The answer to a pop-up login, only at the site's own address, and only when a page there would get it without a box. */
     private fun authorization(conn: HttpURLConnection, url: String, from: Source): String? {
         val headers = conn.headerFields.filterKeys { it.equals("WWW-Authenticate", true) }.values.flatten()
         val challenge = HttpAuth.pick(HttpAuth.parse(headers)) ?: return null
         val at = Address.parse(url) ?: return null
         if (!Address.sameOrigin(url, from.siteUrl)) return null
-        val logins = from.logins
-        val scope = LoginScope(at.host, at.port, challenge.realm)
-        if (logins.wasRefused(scope)) return null
-        val login = logins.find(scope) ?: return null
+        val login = from.logins.toSend(LoginScope(at.host, at.port, challenge.realm), Address.isHttps(url)) ?: return null
         val cnonce = UUID.randomUUID().toString().replace("-", "")
         return HttpAuth.answer(challenge, login, "GET", URL(url).file.ifEmpty { "/" }, cnonce)
     }
@@ -227,7 +237,7 @@ object Downloads {
                     val percent = UpdateInstall.percent(done, total)
                     if (percent != shown) {
                         shown = percent
-                        main.post { job.percent = percent; if (job in jobs) report() }
+                        main.post { job.percent = percent; if (job in line.all) report() }
                     }
                 }
             }

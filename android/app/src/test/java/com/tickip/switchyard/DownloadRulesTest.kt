@@ -1,7 +1,9 @@
 package com.tickip.switchyard
 
+import com.tickip.switchyard.DownloadGate.Decision
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -55,5 +57,119 @@ class DownloadRulesTest {
         assertEquals("https://files.example.com/a/c", DownloadRules.redirect(from, "c"))
         // A site at home may still send a download on to another device there.
         assertFalse(RequestRule.isBlocked("http://10.0.0.1/", "http://10.0.0.2:80", emptySet()))
+    }
+
+    @Test fun namesCannotHideTheirEnding() {
+        assertEquals("a_gpj.apk", name("http://h/", "attachment; filename=\"a\u202Egpj.apk\""))
+        assertEquals("a_b.txt", name("http://h/a%E2%80%A8b.txt"))
+    }
+
+    @Test fun recognizesInstallableFiles() {
+        val app = "application/vnd.android.package-archive"
+        for (n in listOf("a.apk", "a.APK", "photo.jpg.apk", "a.apk.", "a.xapk", "a.apks", "a.apkm")) assertTrue(n, DownloadRules.isInstallable(n, null))
+        assertTrue(DownloadRules.isInstallable("a.zip", app))
+        assertTrue(DownloadRules.isInstallable("a", "Application/VND.android.package-archive; x=1"))
+        for (n in listOf("a.zip", "apk", "apk.txt", "a.apk.txt", "")) assertFalse(n, DownloadRules.isInstallable(n, "application/octet-stream"))
+    }
+
+    @Test fun readsDataAddresses() {
+        assertEquals("text/csv", DownloadRules.dataType("data:text/csv;charset=utf-8;base64,YWJj"))
+        assertEquals("", DownloadRules.dataType("data:,abc"))
+        assertEquals(3, DownloadRules.dataSize("data:text/csv;base64,YWJj"))
+        assertEquals(5, DownloadRules.dataSize("data:,a,b,c"))
+    }
+
+    // ── when one may start ───────────────────────────────────────────
+
+    private fun DownloadGate<String>.ask(file: String, now: Long = 0, app: Boolean = false, shown: Boolean = true) = decide(file, app, shown, now)
+
+    @Test fun aTapIsGoodForOneDownload() {
+        val gate = DownloadGate<String>()
+        gate.onTap(1_000)
+        assertEquals(Decision.START, gate.ask("a", 3_000))
+        assertNull(gate.next())
+        assertEquals(Decision.ASK, gate.ask("b", 3_000))
+        assertEquals("b", gate.next())
+    }
+
+    @Test fun withoutARecentTapHereItAsks() {
+        val gate = DownloadGate<String>()
+        assertEquals(Decision.ASK, gate.ask("no tap"))
+        gate.onTap(0)
+        assertEquals(Decision.ASK, gate.ask("too late", DownloadGate.TAP_MS + 1))
+        gate.onTap(20_000)
+        gate.onNewPage()
+        assertEquals(Decision.ASK, gate.ask("tap on the page before", 20_001))
+        gate.onTap(30_000)
+        assertEquals(Decision.ASK, gate.ask("not on screen", 30_001, shown = false))
+    }
+
+    @Test fun installableFilesAlwaysAsk() {
+        val gate = DownloadGate<String>()
+        gate.onTap(0)
+        assertEquals(Decision.ASK, gate.ask("a.apk", app = true))
+        // And they use up the tap.
+        assertEquals(Decision.ASK, gate.ask("b"))
+    }
+
+    @Test fun filesWaitForOneBoxAtATime() {
+        val gate = DownloadGate<String>()
+        val files = (1..DownloadGate.MAX_WAITING).map { "$it" }
+        for (f in files) assertEquals(Decision.ASK, gate.ask(f))
+        assertEquals(Decision.BLOCK, gate.ask("one too many"))
+        assertEquals("1", gate.next())
+        assertEquals(listOf("1"), gate.answer("1", yes = true))
+        assertEquals(emptyList<String>(), gate.answer("1", yes = true))
+        assertEquals("2", gate.next())
+        // A no is for all that wait.
+        assertEquals(files.drop(1), gate.answer("2", yes = false))
+        assertNull(gate.next())
+    }
+
+    @Test fun aNoHoldsUntilTheNextTap() {
+        val gate = DownloadGate<String>()
+        gate.ask("a")
+        gate.answer("a", yes = false)
+        assertEquals(Decision.BLOCK, gate.ask("again"))
+        gate.onNewPage()
+        assertEquals(Decision.BLOCK, gate.ask("again, from a new page"))
+        assertFalse(gate.tellBlocked())
+        gate.onTap(100)
+        assertEquals(Decision.START, gate.ask("b", 101))
+        assertEquals(Decision.ASK, gate.ask("c", 102))
+        assertTrue(gate.tellBlocked())
+        assertFalse(gate.tellBlocked())
+    }
+
+    @Test fun openingTheSiteStartsAfresh() {
+        val gate = DownloadGate<String>()
+        gate.ask("a")
+        gate.ask("b")
+        assertEquals(listOf("a", "b"), gate.onAppLoad())
+        assertNull(gate.next())
+        gate.answer("a", yes = false)
+        gate.onAppLoad()
+        assertEquals(Decision.ASK, gate.ask("c"))
+    }
+
+    @Test fun aFewRunAtOnceAndTheRestWaits() {
+        val line = DownloadLine<Int>()
+        fun startAll() = generateSequence { line.next() }.toList()
+        for (i in 1..DownloadLine.MAX_RUNNING) {
+            assertTrue(line.add(i))
+            assertEquals(i, line.next())
+        }
+        val later = (100 until 100 + DownloadLine.MAX_WAITING).toList()
+        for (i in later) assertTrue(line.add(i))
+        assertFalse(line.add(999))
+        assertEquals(emptyList<Int>(), startAll())
+        assertEquals(DownloadLine.MAX_RUNNING + DownloadLine.MAX_WAITING, line.all.size)
+        line.done(1)
+        assertEquals(listOf(100), startAll())
+        assertEquals(listOf(2, 3, 100), line.cancel())
+        // Those stay until they have really stopped.
+        assertEquals(listOf(2, 3, 100), line.all)
+        line.done(2)
+        assertEquals(emptyList<Int>(), startAll())
     }
 }

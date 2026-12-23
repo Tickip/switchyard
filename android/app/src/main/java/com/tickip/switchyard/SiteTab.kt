@@ -12,6 +12,7 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.webkit.GeolocationPermissions
 import android.webkit.HttpAuthHandler
 import android.webkit.JsPromptResult
@@ -31,6 +32,7 @@ import org.json.JSONException
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.util.UUID
+import kotlin.math.hypot
 
 /** Why the page can't be shown; MainActivity puts it on screen in plain words. */
 sealed class Problem {
@@ -63,11 +65,13 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         fun openOutside(uri: Uri)
         /** Asks whether the site may show notifications; [SiteTab.notesAnswered] follows. */
         fun askNotes(tab: SiteTab)
-        fun sayBlocked()
+        fun sayBlocked(messageRes: Int)
         fun askLogin(tab: SiteTab)
         fun chooseFiles(callback: ValueCallback<Array<Uri>>, multiple: Boolean): Boolean
-        fun download(tab: SiteTab, url: String, userAgent: String?, contentDisposition: String?, mimeType: String?)
-        fun saveDataUrl(dataUrl: String, mimeType: String?)
+        /** Asks about the next of [SiteTab.downloads], now or once this site is on screen; [SiteTab.downloadAnswered] follows. */
+        fun askDownload(tab: SiteTab)
+        fun download(tab: SiteTab, url: String, name: String, userAgent: String?, mimeType: String?)
+        fun saveDataUrl(dataUrl: String, name: String)
         fun downloadFailed(messageRes: Int)
     }
 
@@ -91,6 +95,9 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     /** Requests waiting for the username and password box; it is only shown while this site is on screen. */
     val popupLogins = LoginQueue<HttpAuthHandler>()
 
+    /** Files waiting for the user's yes. */
+    val downloads = DownloadGate<FileOffer>()
+
     /** True unless the page has said it is at its very top where the finger went down. */
     var pageScrolled = true
         private set
@@ -111,6 +118,9 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     private var requested: String? = null
     private var askedUrl: String? = null
     private var failedUrl: String? = null
+
+    /** The page that was asked for and isn't there yet. */
+    private var arriving: String? = null
 
     /** A 401 already dealt with. When it has no text, WebView reports it a second time, as a page that can't be reached. */
     private var loggedOutUrl: String? = null
@@ -191,6 +201,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         flush()
         closed = true
         popupLogins.clear().forEach { it.cancel() }
+        downloads.clear()
         popup?.destroy()
         popup = null
         web.destroy()
@@ -199,7 +210,10 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     private fun startAfresh(loads: Boolean = false, byPage: Boolean = false) {
         if (loads) loading = 0
         guard.reset()
-        if (!byPage) gate.onAppLoad()
+        if (!byPage) {
+            gate.onAppLoad()
+            downloads.onAppLoad().forEach { it.drop() }
+        }
         failedUrl = null
         loggedOutUrl = null
         popupLogins.clear().forEach { it.cancel() } // From the page being left.
@@ -231,6 +245,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
 
     private fun asking(url: String) {
         askedUrl = url
+        arriving = url
         if (Address.samePage(url, failedUrl)) failedUrl = null
         if (Address.samePage(url, loggedOutUrl)) loggedOutUrl = null
     }
@@ -248,7 +263,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         when (gate.decide(toListedSite = siteId != null, free = host.canAsk(this))) {
             LinkGate.Decision.ASK -> host.askToOpen(this, siteId, uri)
             LinkGate.Decision.OPEN -> host.openOutside(uri)
-            LinkGate.Decision.BLOCK -> if (host.canAsk(this) && gate.tellBlocked()) host.sayBlocked()
+            LinkGate.Decision.BLOCK -> if (host.canAsk(this) && gate.tellBlocked()) host.sayBlocked(R.string.link_blocked)
         }
         return true
     }
@@ -289,17 +304,30 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         web.webViewClient = Client()
         web.webChromeClient = Chrome()
         notes.start()
-        web.setDownloadListener { url, userAgent, disposition, type, _ -> download(url, userAgent, disposition, type) }
+        web.setDownloadListener { url, userAgent, disposition, type, size -> download(url, userAgent, disposition, type, size) }
         web.setOnKeyListener { _, _, event ->
-            if (event.action == KeyEvent.ACTION_DOWN) gate.onTouch()
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                gate.onTouch()
+                if (event.keyCode in enterKeys) downloads.onTap(SystemClock.elapsedRealtime())
+            }
             false
         }
+        val slop = ViewConfiguration.get(activity).scaledTouchSlop
+        var downX = 0f
+        var downY = 0f
+        var isTap = false
         web.setOnTouchListener { _, event ->
             if (event.actionMasked == MotionEvent.ACTION_DOWN) gate.onTouch()
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> askWhetherScrolled(event.x, event.y)
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x; downY = event.y
+                    isTap = true
+                    askWhetherScrolled(event.x, event.y)
+                }
+                MotionEvent.ACTION_MOVE -> if (hypot(event.x - downX, event.y - downY) > slop) isTap = false
+                MotionEvent.ACTION_UP -> if (isTap) downloads.onTap(SystemClock.elapsedRealtime())
                 // Two fingers zoom; they never refresh.
-                MotionEvent.ACTION_POINTER_DOWN -> { touches++; pageScrolled = true }
+                MotionEvent.ACTION_POINTER_DOWN -> { touches++; pageScrolled = true; isTap = false }
             }
             false
         }
@@ -355,7 +383,11 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
-            // Also fires for pages that change address without a full load.
+            // Also fires for pages that change address without a full load; those were never asked for.
+            if (Address.samePage(url, arriving)) {
+                arriving = null
+                downloads.onNewPage()
+            }
             settled(url)
         }
 
@@ -403,10 +435,10 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
             val key = LoginKey(name, scope)
             val firstTry = handler.useHttpAuthUsernamePassword()
             if (!firstTry && scope != null) logins.markRefused(scope)
-            val saved = scope?.let { logins.find(it) }
+            val ready = scope?.let { logins.toSend(it, Address.isHttps(site.url)) }
             val refused = scope != null && logins.wasRefused(scope)
-            when (PopupRule.decide(firstTry, saved != null, refused, popupLogins.isCancelled(key))) {
-                PopupRule.Action.USE_SAVED -> handler.proceed(saved!!.user, saved.password)
+            when (PopupRule.decide(firstTry, ready != null, popupLogins.isCancelled(key))) {
+                PopupRule.Action.USE_SAVED -> handler.proceed(ready!!.user, ready.password)
                 PopupRule.Action.REFUSE -> handler.cancel()
                 PopupRule.Action.ASK -> {
                     popupLogins.add(key, wasWrong = !firstTry || refused, handler)
@@ -487,8 +519,8 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
                     return true
                 }
             }
-            probe.setDownloadListener { url, userAgent, disposition, type, _ ->
-                download(url, userAgent, disposition, type)
+            probe.setDownloadListener { url, userAgent, disposition, type, size ->
+                download(url, userAgent, disposition, type, size)
                 done()
             }
             (resultMsg.obj as WebView.WebViewTransport).webView = probe
@@ -499,29 +531,50 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
 
     // ── downloads ────────────────────────────────────────────────────
 
-    private fun download(url: String, userAgent: String?, disposition: String?, type: String?) {
+    private fun download(url: String, userAgent: String?, disposition: String?, type: String?, size: Long) {
         failedUrl = url // Not a page to come back to.
         loading = -1
         host.onTabChanged(this)
-        when {
-            url.startsWith("blob:") -> readBlob(url, type)
-            url.startsWith("data:") -> host.saveDataUrl(url, type)
-            Address.parse(url) != null -> host.download(this, url, userAgent, disposition, type)
-            else -> host.downloadFailed(R.string.download_unknown)
+        val at = Address.parse(url)
+        val own = Address.parse(site.url)!!.base
+        val file = when {
+            url.startsWith("blob:") -> blob(url, type, own)
+            url.startsWith("data:") -> {
+                val kind = type?.ifEmpty { null } ?: DownloadRules.dataType(url)
+                val name = Downloads.nameFor("", null, kind)
+                FileOffer(name, kind, DownloadRules.dataSize(url), own, start = { host.saveDataUrl(url, name) })
+            }
+            at != null -> {
+                val name = Downloads.nameFor(url, disposition, type)
+                FileOffer(name, type, size, at.base, start = { host.download(this, url, name, userAgent, type) })
+            }
+            else -> return host.downloadFailed(R.string.download_unknown)
+        }
+        when (downloads.decide(file, file.installable, host.isShown(this), SystemClock.elapsedRealtime())) {
+            DownloadGate.Decision.START -> { file.prepare(); file.start() }
+            DownloadGate.Decision.ASK -> { file.prepare(); host.askDownload(this) }
+            DownloadGate.Decision.BLOCK -> if (host.isShown(this) && downloads.tellBlocked()) host.sayBlocked(R.string.download_blocked)
         }
     }
 
+    fun downloadAnswered(file: FileOffer, yes: Boolean) =
+        downloads.answer(file, yes).forEach { if (yes) it.start() else it.drop() }
+
     /**
      * blob: files exist only inside the page. The page is asked to turn one into text, and
-     * the app then collects that text in pieces. The page gets no way to call the app.
+     * the app then collects that text in pieces. The page gets no way to call the app. The
+     * asking is done at once, as pages often throw the file away right after offering it.
      */
-    private fun readBlob(url: String, type: String?) {
+    private fun blob(url: String, type: String?, own: String): FileOffer {
+        val name = Downloads.nameFor("", null, type)
         val key = "window['_sy${UUID.randomUUID().toString().replace("-", "")}']"
         val text = StringBuilder()
 
+        fun drop() = web.evaluateJavascript("delete $key", null)
+
         fun finish(failure: Int?) {
-            web.evaluateJavascript("delete $key", null)
-            if (failure != null) host.downloadFailed(failure) else host.saveDataUrl(text.toString(), type)
+            drop()
+            if (failure != null) host.downloadFailed(failure) else host.saveDataUrl(text.toString(), name)
         }
 
         fun collect(length: Int) {
@@ -546,7 +599,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
             }
         }
 
-        web.evaluateJavascript(
+        fun prepare() = web.evaluateJavascript(
             """
             (function () {
               $key = {s: 'wait'};
@@ -559,7 +612,10 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
               }).catch(function () { $key = {s: 'bad'}; });
             })()
             """.trimIndent(),
-        ) { poll(150) }
+            null,
+        )
+
+        return FileOffer(name, type, 0, own, ::prepare, start = { poll(150) }, ::drop)
     }
 
     private fun jsText(result: String?): String? = try {
@@ -571,6 +627,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     private companion object {
         const val BLOB_MAX = 20 * 1024 * 1024
         const val BLOB_PIECE = 1024 * 1024
+        val enterKeys = setOf(KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_DPAD_CENTER)
 
         fun freshJs(url: String) = """
             (function (to) {

@@ -18,12 +18,13 @@ no signing key, password or token is stored in it or its history.
 - **Logins.** Website logins are kept as in a browser. For sites that ask with
   a pop-up box, the app can remember the username and password. They are
   encrypted with a key from the phone's own keystore, and only used for that
-  site's own host and port, and the same login area. Forget them under **Edit site** or
-  **Settings**.
+  site's own host and port, and the same login area. On an `http://` site it asks for one
+  tap each time the app is started. Forget them under **Edit site** or **Settings**.
 - **Login page.** Some sites only say "unauthorized" when you're logged out.
   Fill in the site's **Login page address** and the app opens it for you.
 - **Files.** Upload any kind of file, and download to the phone's Downloads
-  folder.
+  folder. The app asks first when a site starts a download by itself, and always
+  for files that can install an app.
 - **Pull down to refresh** at the very top of a page, with a switch per site.
 - **Every site on its own.** Each site has its own cookies, logins and stored
   data, also when several run on one machine under different ports.
@@ -76,6 +77,12 @@ location. They can show notifications only when you allow it for that site.
   app the host but not the port, so the app works the port out from what the
   page loaded. When more than one port of that host is in use, it asks each
   time, says so, and never sends a saved login.
+- **Saved logins on `http://` sites** are sent only after you tap **Log in**, in a box
+  that names the site and its address and has the login filled in. That goes for the
+  site's own downloads too. One tap is enough for that site and login area until
+  Android ends the app. Without `https://` nothing proves which device
+  answers, and what is sent may be readable on the way, so look at which network you
+  are on before you tap. On `https://` sites a saved login is sent without asking.
 - **Keys for alerts from a site** are stored encrypted like saved logins, tied to
   that site's address. They are never shown again, exported or logged, and go
   when the site is deleted or moved, or with **Forget all saved logins**. A key
@@ -84,12 +91,25 @@ location. They can show notifications only when you allow it for that site.
   use a key that opens nothing but the alerts.
 - **Downloads** use only the cookies and login of the site they started from,
   and stop when they are sent on to another site in your list, or from a public
-  site into your home network.
+  site into your home network. For a login they use the Digest method when the site
+  offers it.
+- **Downloads a site starts by itself** ask first, with the file's name, its size when
+  known, and the address it comes from. A tap on the page is good for one download in
+  the next 10 seconds; any other asks, and so does one from a site that isn't on screen,
+  once you go to that site. Boxes come one at a time, for at most five files. **Cancel**
+  is for all of them, and for whatever the page tries next until you tap it again.
+- **Files that can install an app** (`.apk`, `.apks`, `.apkm`, `.xapk`) always ask, with
+  a warning. The app's own updates are separate; see [Updates](#updates).
+- Three downloads run at once and ten more can wait in line.
 - The step from 0.1.0 to 0.1.1 removes the old shared cookies, so you log in to
   your sites once more.
 
 What this does not cover:
 
+- After that one tap on an `http://` site, the login keeps working while the app runs,
+  also when the phone moves to another network. Swiping the app away may leave it running
+  for a while; **Force stop** in Android's settings for the app ends it for certain.
+- The app judges a file by its name and the type the site gives, not by what is in it.
 - WebSockets, and requests that a server redirects to another of your sites,
   are not seen by the app and so not blocked. They do go out without the other
   site's cookies. The same goes for requests into your home network. (For
@@ -296,7 +316,7 @@ cd android
 ```
 
 The version is set once, in `android/app/build.gradle.kts`. The app's rules
-(what a link does, how sites are kept apart, when an alert is due, which sites stay loaded, when a login is used, what a list
+(what a link does, how sites are kept apart, when an alert is due, which sites stay loaded, when a login is used, when a download starts, what a list
 file may contain, what a page may show as a notification) are plain Kotlin with tests that need no phone.
 
 ### Release signing
