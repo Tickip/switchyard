@@ -71,14 +71,15 @@ object Address {
     fun isHttps(url: String?): Boolean = parse(url)?.scheme == "https"
 
     /**
-     * What was typed, as an address the app can open: "192.0.2.10:8080" becomes
-     * "http://192.0.2.10:8080/". Null when it cannot be one. A name and password
+     * What was typed, as an address the app can open: "nas:8080" becomes "http://nas:8080/", and
+     * "example.com" becomes "https://example.com/". Null when it cannot be one. A name and password
      * inside the address are refused, so they can never end up in an exported list.
      */
     fun normalize(input: String): String? {
         var s = input.trim()
         if (s.isEmpty() || s.any { it.isWhitespace() || it.isISOControl() || it == '\\' }) return null
-        if (!s.contains("://")) s = "http://$s"
+        // Most home devices offer nothing but http; on the internet it has to be asked for.
+        if (!s.contains("://")) s = (if (PrivateHost.isIn("http://$s")) "http://" else "https://") + s
         val p = parse(s) ?: return null
         if (p.hasUser) return null
         val host = when {
@@ -93,15 +94,16 @@ object Address {
     fun loginPage(input: String, siteUrl: String): LoginPage {
         val s = input.trim()
         if (s.isEmpty()) return LoginPage.Ok(null)
-        val base = parse(siteUrl)?.base ?: return LoginPage.Invalid
-        val url = normalize(if (s.startsWith("/")) base + s else s) ?: return LoginPage.Invalid
+        val site = parse(siteUrl) ?: return LoginPage.Invalid
+        val full = if (s.startsWith("/")) site.base + s else if ("://" in s) s else site.scheme + "://" + s
+        val url = normalize(full) ?: return LoginPage.Invalid
         return if (sameOrigin(url, siteUrl)) LoginPage.Ok(url) else LoginPage.OtherSite
     }
 
-    /** The short form for lists: no "http://" and no lone "/" at the end. */
+    /** The short form for lists: no lone "/" at the end, and no "http://" where that is usual, at home. */
     fun display(url: String): String {
         val p = parse(url) ?: return url
-        val scheme = if (p.scheme == "https") "https://" else ""
+        val scheme = if (p.scheme == "http" && PrivateHost.isIn(url)) "" else p.scheme + "://"
         val path = if (p.path == "/" && p.query == null && p.fragment == null) "" else url.substringAfter("://").let { it.substring(it.indexOf('/').coerceAtLeast(0)) }
         return scheme + p.base.substringAfter("://") + path
     }

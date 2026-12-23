@@ -51,12 +51,20 @@ sealed class Route {
             return path == base || path.startsWith("$base/")
         }
 
-        /** A site that sends its own address on to another one on the same machine, such as http to https. */
+        /**
+         * A site that sends its own address on to another one of its own: http to https, another port,
+         * or with "www." to without. Not from https to http on the internet.
+         */
         fun isMove(url: String, current: Site): Boolean {
             val to = Address.parse(url) ?: return false
             val from = Address.parse(current.url) ?: return false
-            return to.host == from.host && to.origin != from.origin
+            if (to.scheme == "http" && from.scheme == "https" && !PrivateHost.isIn(url)) return false
+            return to.host.removePrefix("www.") == from.host.removePrefix("www.") && to.origin != from.origin
         }
+
+        /** The site's address with https instead of http; a port of its own stays. */
+        fun secureAddress(current: Site): String? =
+            Address.parse(current.url)?.let { movedAddress("https://${it.host}" + if (it.port == 80) "" else ":${it.port}", current) }
 
         /** The site's address after such a move: same path as before, new scheme and port. */
         fun movedAddress(url: String, current: Site): String? {

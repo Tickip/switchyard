@@ -43,7 +43,7 @@ no signing key, password or token is stored in it or its history.
 - **Save the list to a file** and bring it back, on this phone or another one.
   The file holds names, addresses and settings (alert switches too), never
   passwords or logins. What a site may do on this phone (notifications, running in
-  the background) isn't in it either, so a file from somebody else can't grant that.
+  the background, plain `http://` on the internet) isn't in it either, so a file from somebody else can't grant that.
 - Follows the phone's light or dark mode.
 
 Everything you enter stays on the phone. By itself the app
@@ -53,8 +53,15 @@ location. They can show notifications only when you allow it for that site.
 
 ### Security notes
 
-- Plain `http://` addresses work, because most home devices offer nothing
-  else. Use them only on a network you trust.
+- An address typed without `http://` or `https://` gets `https://` when it is on the
+  internet, and `http://` when it is private, because most home devices offer nothing
+  else. The app never falls back from `https://` to `http://` by itself.
+- **Plain `http://` on the internet** needs your explicit yes. When you open such a site
+  the app first shows a warning, and nothing is loaded from it or sent to it, alert checks
+  included, until you accept. Your yes belongs to the scheme, host and port, and isn't
+  in the exported list. Home addresses don't get this warning; use them only on a
+  network you trust. The app goes by the address as written, so a home device behind an
+  ordinary name counts as on the internet.
 - A site with a certificate the phone doesn't trust is blocked. If you made
   the certificate yourself, install it in the phone's security settings; the
   app accepts those.
@@ -294,7 +301,8 @@ the background check described above. The answer is JSON, 64 KB at most:
    `switchyard-android.apk`.
 2. Open the downloaded file. Android asks you to allow installs from your
    browser. Allow it, go back and tap **Install**.
-3. Open **Switchyard** and add your first site, for example `192.0.2.10:8080`.
+3. Open **Switchyard** and add your first site, for example `example.com`,
+   or `nas.local:8080` for a device at home.
 
 ### Updates
 

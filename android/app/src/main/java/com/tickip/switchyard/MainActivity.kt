@@ -370,6 +370,12 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
                     getString(R.string.moved_title), getString(R.string.moved_text, site.name, problem.newAddress),
                     R.string.moved_use to { useNewAddress(site, problem.newAddress) }, edit, list,
                 )
+            is Problem.NotSecure ->
+                showNotice(
+                    getString(R.string.http_title, site.name), getString(R.string.http_text, site.name, address),
+                    R.string.http_use_https to { Route.secureAddress(site)?.let { useNewAddress(site, it) } },
+                    R.string.http_accept to { acceptHttp(tab, problem.url) }, edit, list,
+                )
             is Problem.Crashed ->
                 showNotice(getString(R.string.crashed_title), getString(R.string.crashed_text, site.name), retry, edit, list)
         }
@@ -402,6 +408,13 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         SslError.SSL_EXPIRED, SslError.SSL_NOTYETVALID, SslError.SSL_DATE_INVALID -> R.string.certificate_date
         SslError.SSL_IDMISMATCH -> R.string.certificate_name
         else -> R.string.certificate_unknown
+    }
+
+    private fun acceptHttp(tab: SiteTab, url: String) {
+        val site = prefs.site(tab.site.id)?.takeIf { it.url == tab.site.url } ?: return catchUp()
+        prefs.sites = SiteList.put(prefs.sites, site.copy(httpAccepted = true))
+        tab.site = prefs.site(site.id)!!
+        tab.load(url)
     }
 
     private fun useNewAddress(site: Site, address: String) {

@@ -44,10 +44,12 @@ sealed class Problem {
     data class StillLoggedOut(override val url: String) : Problem()
     data class LoginCancelled(override val url: String) : Problem()
     data class Moved(override val url: String, val newAddress: String) : Problem()
+    /** On the internet without https, and the user hasn't accepted that. */
+    data class NotSecure(override val url: String) : Problem()
     data class Crashed(override val url: String) : Problem()
 
     /** Whether a page that does load later on makes this one moot. */
-    val clearsItself: Boolean get() = this !is Certificate && this !is Moved && this !is Crashed
+    val clearsItself: Boolean get() = this !is Certificate && this !is Moved && this !is NotSecure && this !is Crashed
 }
 
 /** One loaded site: its WebView and what the app knows about it. Main thread, except where noted. */
@@ -135,6 +137,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
 
     /** [byPage]: a link in the page led here, not something the user did in the app. */
     fun load(url: String, byPage: Boolean = false) {
+        if (held(url)) return
         // Going to another "#" part of the page on screen loads nothing, so nothing would end the progress bar.
         startAfresh(loads = !('#' in url && Address.samePage(url, web.url)), byPage)
         requested = url
@@ -143,6 +146,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
 
     /** Shows [url] as it is now, also when this page is open already, or open at another "#" part. */
     fun loadFresh(url: String) {
+        if (held(url)) return
         startAfresh(loads = true)
         requested = url
         if (web.url == null) return web.loadUrl(url)
@@ -160,6 +164,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
 
     fun reload() {
         val again = problem?.url ?: web.url?.takeIf { it != "about:blank" } ?: prefs.lastPage(site)
+        if (held(again)) return
         startAfresh(loads = true)
         // reload() rather than loadUrl for the same page: an address with a "#" would only scroll.
         if (Address.samePage(again, web.url)) web.reload()
@@ -186,7 +191,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     /** History and place on the page, for coming back after the site was dropped. */
     fun save(): Bundle? = if (problem != null) null else Bundle().takeIf { web.saveState(it) != null }
 
-    fun restore(state: Bundle): Boolean = web.restoreState(state) != null
+    fun restore(state: Bundle): Boolean = !site.needsHttpYes && web.restoreState(state) != null
 
     /** Puts cookies on file now rather than in a while. */
     fun flush() = cookies.flush()
@@ -206,6 +211,9 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         popup = null
         web.destroy()
     }
+
+    /** True when [url] must wait for the user's yes to plain http. */
+    private fun held(url: String): Boolean = site.needsHttpYes.also { if (it) fail(Problem.NotSecure(url)) }
 
     private fun startAfresh(loads: Boolean = false, byPage: Boolean = false) {
         if (loads) loading = 0

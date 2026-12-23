@@ -19,12 +19,12 @@ enum class NotePermission(val js: String) {
         fun forPage(site: NotePermission, androidShows: Boolean): NotePermission =
             if (site == ALLOWED && !androidShows) BLOCKED else site
 
-        /** An answer is about a website: [after] keeps it only for sites that stayed on their origin. */
+        /** An answer is about a website: [after] keeps it, and the yes to plain http, only for sites that stayed on their origin. */
         fun afterChange(before: List<Site>, after: List<Site>): List<Site> {
             val old = before.associateBy { it.id }
             return after.map { site ->
                 val was = old[site.id]
-                if (was == null || Address.sameOrigin(was.url, site.url)) site else site.copy(notes = ASK)
+                if (was == null || Address.sameOrigin(was.url, site.url)) site else site.copy(notes = ASK, httpAccepted = false)
             }
         }
     }

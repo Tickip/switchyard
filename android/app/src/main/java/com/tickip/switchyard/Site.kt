@@ -23,7 +23,12 @@ data class Site(
     val notes: NotePermission = NotePermission.ASK,
     /** Keep it running after the app leaves the screen. Never exported either. */
     val background: Boolean = false,
+    /** The user accepted that this site on the internet goes over plain http. Belongs to the origin, and is never exported. */
+    val httpAccepted: Boolean = false,
 ) {
+    /** Nothing is loaded from it or sent to it until the user has accepted that. */
+    val needsHttpYes: Boolean get() = !httpAccepted && !Address.isHttps(url) && !PrivateHost.isIn(url)
+
     val hasAlerts: Boolean get() = alertDown || alertPrinter || alertFeed
 
     /** The first letter or digit of the name, for the icon. */

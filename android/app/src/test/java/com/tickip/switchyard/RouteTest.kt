@@ -57,6 +57,33 @@ class RouteTest {
         assertEquals("https://192.0.2.20:8443/", Route.movedAddress("https://192.0.2.20:8443/hello", root))
     }
 
+    @Test fun plainHttpOnTheInternetNeedsAYes() {
+        val site = Site("s", "S", "http://example.com/a?b#c")
+        assertTrue(site.needsHttpYes)
+        assertFalse(site.copy(httpAccepted = true).needsHttpYes)
+        for (fine in listOf("https://example.com/", "http://nas/", "http://10.0.0.5:8080/", "http://printer.local/", "http://[fd00::1]/")) {
+            assertFalse(fine, site.copy(url = fine).needsHttpYes)
+        }
+        assertEquals("https://example.com/a?b#c", Route.secureAddress(site))
+        assertEquals("https://example.com:8080/", Route.secureAddress(site.copy(url = "http://example.com:8080/")))
+        // The yes is for this address only.
+        val yes = site.copy(httpAccepted = true)
+        assertTrue(NotePermission.afterChange(listOf(yes), listOf(yes.copy(name = "New"))).single().httpAccepted)
+        assertFalse(NotePermission.afterChange(listOf(yes), listOf(yes.copy(url = "http://example.org/"))).single().httpAccepted)
+    }
+
+    @Test fun movesToAndFromWww() {
+        val site = Site("s", "S", "https://example.com/")
+        assertTrue(Route.isMove("https://www.example.com/", site))
+        assertTrue(Route.isMove("https://example.com/", site.copy(url = "https://www.example.com/")))
+        assertTrue(Route.isMove("https://example.com/", site.copy(url = "http://example.com/")))
+        assertEquals("https://www.example.com/", Route.movedAddress("https://www.example.com/start", site))
+        for (other in listOf("http://www.example.com/", "http://example.com/", "https://www.example.org/", "https://wwwexample.com/", "https://login.example.com/")) {
+            assertFalse(other, Route.isMove(other, site))
+        }
+        assertTrue(Route.isMove("http://nas.lan/", site.copy(url = "https://nas.lan/")))
+    }
+
     @Test fun aMoveKeepsThePartAfterTheHash() {
         val site = Site("s", "S", "http://192.0.2.30/#dashboard")
         assertEquals("https://192.0.2.30/#dashboard", Route.movedAddress("https://192.0.2.30/", site))

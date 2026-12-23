@@ -9,15 +9,27 @@ import org.junit.Test
 
 class AddressTest {
     @Test fun tidiesWhatPeopleType() {
-        assertEquals("http://192.0.2.10:8080/", Address.normalize(" 192.0.2.10:8080 "))
+        assertEquals("http://10.0.0.5:8080/", Address.normalize(" 10.0.0.5:8080 "))
         assertEquals("http://router/", Address.normalize("Router"))
         assertEquals("https://example.com/", Address.normalize("HTTPS://Example.com:443"))
-        assertEquals("http://192.0.2.10/", Address.normalize("http://192.0.2.10:80"))
-        assertEquals("http://192.0.2.10:8080/App?x=1#Top", Address.normalize("192.0.2.10:8080/App?x=1#Top"))
+        assertEquals("http://10.0.0.5/", Address.normalize("http://10.0.0.5:80"))
+        assertEquals("http://10.0.0.5:8080/App?x=1#Top", Address.normalize("10.0.0.5:8080/App?x=1#Top"))
         assertEquals("http://nas/?x=1", Address.normalize("nas?x=1"))
         assertEquals("http://my_box:81/", Address.normalize("my_box:81"))
-        assertEquals("http://[2001:db8::1]:8080/", Address.normalize("[2001:DB8::1]:8080"))
-        assertEquals("http://xn--bcher-kva.example/", Address.normalize("bücher.example"))
+        assertEquals("http://[fd00::1]:8080/", Address.normalize("[FD00::1]:8080"))
+        assertEquals("https://xn--bcher-kva.example/", Address.normalize("bücher.example"))
+    }
+
+    @Test fun httpsOnTheInternetUnlessTypedOtherwise() {
+        for (public in listOf("example.com", "www.example.com:8443", "nas.example.com/x", "192.0.2.10:8080", "[2001:db8::1]")) {
+            assertEquals(public, "https", Address.parse(Address.normalize(public))!!.scheme)
+            assertEquals(public, "http", Address.parse(Address.normalize("http://$public"))!!.scheme)
+        }
+        for (home in listOf("nas.local", "printer.lan:81", "192.168.0.1", "172.16.0.9", "100.64.0.1", "localhost:3000", "[fe80::1]")) {
+            assertEquals(home, "http", Address.parse(Address.normalize(home))!!.scheme)
+        }
+        // At home it goes without saying; on the internet it is worth seeing.
+        assertEquals("http://example.com", Address.display("http://example.com/"))
     }
 
     @Test fun refusesWhatIsNotAWebAddress() {
@@ -59,7 +71,7 @@ class AddressTest {
     }
 
     @Test fun shortForm() {
-        assertEquals("192.0.2.10:8080", Address.display("http://192.0.2.10:8080/"))
+        assertEquals("10.0.0.5:8080", Address.display("http://10.0.0.5:8080/"))
         assertEquals("https://example.com/a?b", Address.display("https://example.com/a?b"))
     }
 
@@ -70,9 +82,9 @@ class AddressTest {
     }
 
     @Test fun keepsThePartAfterTheHash() {
-        assertEquals("http://192.0.2.10/#dashboard", Address.normalize("192.0.2.10/#dashboard"))
-        assertEquals("http://192.0.2.10/#dashboard", Address.normalize("192.0.2.10#dashboard"))
-        assertEquals("192.0.2.10/#dashboard", Address.display("http://192.0.2.10/#dashboard"))
+        assertEquals("http://192.0.2.10/#dashboard", Address.normalize("http://192.0.2.10/#dashboard"))
+        assertEquals("http://192.0.2.10/#dashboard", Address.normalize("http://192.0.2.10#dashboard"))
+        assertEquals("10.0.0.5/#dashboard", Address.display("http://10.0.0.5/#dashboard"))
         val bare = "http://192.0.2.10/"
         assertEquals("$bare#files", Address.withFragment(bare, null, "http://192.0.2.11/#x", bare, "$bare#files", "$bare#other"))
         assertEquals("$bare#a", Address.withFragment("$bare#a", "$bare#b"))

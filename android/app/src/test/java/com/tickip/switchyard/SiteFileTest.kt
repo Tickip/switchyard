@@ -31,12 +31,13 @@ class SiteFileTest {
     }
 
     @Test fun whatASiteMayDoStaysOnThePhone() {
-        val may = c.copy(notes = NotePermission.ALLOWED, background = true)
+        val may = c.copy(notes = NotePermission.ALLOWED, background = true, httpAccepted = true)
         assertEquals(listOf(may), SiteFile.decode(SiteFile.encode(listOf(may))))
         assertEquals(listOf(c.copy(id = "new-1")), (import(SiteFile.export(listOf(may))) as Parsed.Ok).sites)
         // A file can't grant it either, and bringing one in doesn't take away what the user chose.
-        val read = (file("""[{"address":"https://example.com/","notes":"ALLOWED","background":true}]""") as Parsed.Ok).sites.single()
+        val read = (file("""[{"address":"https://example.com/","notes":"ALLOWED","background":true,"httpAccepted":true}]""") as Parsed.Ok).sites.single()
         assertEquals(NotePermission.ASK to false, read.notes to read.background)
+        assertFalse(read.httpAccepted)
         assertEquals(may, ImportPlan(listOf(may), listOf(c.copy(id = "x"))).replace().single())
     }
 
@@ -84,15 +85,15 @@ class SiteFileTest {
         val ok = file(
             """[{"name":"X","address":"javascript:alert(1)"},{"name":"F","address":"file:///etc/hosts"},
                {"name":"U","address":"http://me:pw@192.0.2.1/"},{"name":"N"},7,{"address":5},
-               {"name":" A\u0000  b ","address":"192.0.2.9:81"},{"name":"again","address":"http://192.0.2.9:81/"}]""",
+               {"name":" A\u0000  b ","address":"http://192.0.2.9:81"},{"name":"again","address":"http://192.0.2.9:81/"}]""",
         ) as Parsed.Ok
         assertEquals(listOf(Site("new-1", "A b", "http://192.0.2.9:81/")).map { it.copy(id = "") }, ok.sites.map { it.copy(id = "") })
         assertEquals(7, ok.skipped)
     }
 
     @Test fun strangeSettingsFallBack() {
-        val s = (file("""[{"address":"192.0.2.9","color":99,"pullToRefresh":"no","loginPage":"https://example.com/","name":null}]""") as Parsed.Ok).sites.single()
-        assertEquals("192.0.2.9", s.name)
+        val s = (file("""[{"address":"http://192.0.2.9","color":99,"pullToRefresh":"no","loginPage":"https://example.com/","name":null}]""") as Parsed.Ok).sites.single()
+        assertEquals("http://192.0.2.9", s.name)
         assertEquals(0, s.color)
         assertTrue(s.pullToRefresh)
         assertEquals(null, s.loginUrl)

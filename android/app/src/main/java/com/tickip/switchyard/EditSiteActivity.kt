@@ -137,6 +137,7 @@ class EditSiteActivity : Activity() {
             feedUrl = feedUrl,
             notes = noteChoices.entries.first { it.value == notes.checkedRadioButtonId }.key,
             background = background.isChecked,
+            httpAccepted = old?.httpAccepted == true,
         )
         SiteChanges.listChanged(this, prefs, SiteList.put(sites, site))
         if (old == null) prefs.currentId = site.id
@@ -156,6 +157,7 @@ class EditSiteActivity : Activity() {
     // ── alerts ───────────────────────────────────────────────────────
 
     private fun checkNow(site: Site) {
+        if (site.needsHttpYes) return findViewById<TextView>(R.id.alert_status).setText(R.string.http_alerts_wait)
         val button = findViewById<Button>(R.id.check_now)
         button.isEnabled = false
         findViewById<TextView>(R.id.alert_status).setText(R.string.alert_checking)
