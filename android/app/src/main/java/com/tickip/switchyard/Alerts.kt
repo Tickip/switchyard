@@ -43,10 +43,14 @@ class AlertJob : JobService() {
     }
 }
 
-/** Android tells that a notification of a site's own alerts was swiped away. */
+/** Android tells that a notification of a site's own alerts, or one its pages made, was swiped away. */
 class AlertSwiped : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) =
-        Alerts.dismissed(context, intent.getStringExtra(HomeScreen.EXTRA_SITE_ID), intent.getStringExtra(HomeScreen.EXTRA_ITEM_ID))
+    override fun onReceive(context: Context, intent: Intent) {
+        val site = intent.getStringExtra(HomeScreen.EXTRA_SITE_ID) ?: return
+        val note = intent.getStringExtra(HomeScreen.EXTRA_NOTE_KEY)
+        if (note != null) WebNotes.swiped(context, site, note)
+        else Alerts.dismissed(context, site, intent.getStringExtra(HomeScreen.EXTRA_ITEM_ID))
+    }
 }
 
 /**
@@ -302,11 +306,11 @@ object Alerts {
         }
     }
 
-    /** Android's own question, when it still has to be asked. */
-    fun askPermission(activity: Activity, request: Int) {
-        if (Build.VERSION.SDK_INT >= 33 && !notes(activity).areNotificationsEnabled()) {
-            activity.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), request)
-        }
+    /** Android's own question, when it still has to be asked; then this is true, and the activity gets the result. */
+    fun askPermission(activity: Activity, request: Int): Boolean {
+        val ask = Build.VERSION.SDK_INT >= 33 && !notes(activity).areNotificationsEnabled()
+        if (ask) activity.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), request)
+        return ask
     }
 
     /** Stands for "N more" where an item's id goes; those are never empty. */
@@ -318,7 +322,6 @@ object Alerts {
         show(context, site, note, context.getString(title, site.name), text, quiet)
 
     private fun show(context: Context, site: Site, note: Int, title: String, text: String, quiet: Boolean = false, item: String? = null) {
-        val manager = notes(context)
         val (channel, channelName) = when (note) {
             NOTE_DOWN -> CHANNEL_DOWN to R.string.channel_down
             NOTE_PRINT, NOTE_TROUBLE -> CHANNEL_PRINTER to R.string.channel_printer
@@ -327,7 +330,6 @@ object Alerts {
         }
         // "Low" is without sound or vibration.
         val importance = if (note == NOTE_DAILY) NotificationManager.IMPORTANCE_LOW else NotificationManager.IMPORTANCE_DEFAULT
-        manager.createNotificationChannel(NotificationChannel(channel, context.getString(channelName), importance))
         val tag = if (item == null) site.id else itemTag(site.id, item)
         // The same way in as a home screen icon: only ids, no address, and nobody else can change them.
         val open = PendingIntent.getActivity(
@@ -348,12 +350,23 @@ object Alerts {
                 .putExtra(HomeScreen.EXTRA_ITEM_ID, item),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        post(context, tag, note, channel, channelName, importance, title, text, quiet, onlyAlertOnce = false, open, away)
+    }
+
+    /** Shows one notification of any kind, in the way they all look. */
+    fun post(
+        context: Context, tag: String, note: Int, channel: String, channelName: Int, importance: Int,
+        title: String, text: String, quiet: Boolean, onlyAlertOnce: Boolean, open: PendingIntent, away: PendingIntent?,
+    ) {
+        val manager = notes(context)
+        manager.createNotificationChannel(NotificationChannel(channel, context.getString(channelName), importance))
         fun builder() = Notification.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_switch)
             .setColor(context.getColor(R.color.accent))
             .setContentIntent(open)
             .setDeleteIntent(away)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(onlyAlertOnce)
             .apply {
                 // Android has no plain "silent" switch: a group of which only the (missing) summary makes noise.
                 if (quiet) setGroup("quiet").setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)

@@ -1,9 +1,20 @@
 package com.tickip.switchyard
 
+import java.net.MalformedURLException
+import java.net.URL
 import java.net.URLDecoder
 
 /** Names and checks for downloads. Plain functions, tested on the JVM. */
 object DownloadRules {
+    /**
+     * Where a redirect leads. Null when that can't be read, or when the connection would go to
+     * another host than the one [Address] sees, which is the one that gets checked.
+     */
+    fun redirect(from: String, location: String): String? {
+        val to = try { URL(URL(from), location) } catch (_: MalformedURLException) { return null }
+        return to.toString().takeIf { url -> Address.parse(url)?.host == to.host.lowercase() }
+    }
+
     private val extended = Regex("""filename\*\s*=\s*([\w-]+)'[^']*'([^;\s]+)""", RegexOption.IGNORE_CASE)
     private val quoted = Regex("""filename\s*=\s*"((?:[^"\\]|\\.)*)"""", RegexOption.IGNORE_CASE)
     private val bare = Regex("""filename\s*=\s*([^;"]+)""", RegexOption.IGNORE_CASE)

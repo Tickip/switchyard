@@ -3,7 +3,6 @@ package com.tickip.switchyard
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
-import java.security.MessageDigest
 import java.time.DateTimeException
 import java.time.OffsetDateTime
 
@@ -32,7 +31,6 @@ data class Feed(
     companion object {
         const val FORMAT = 1
         const val MAX_BODY = 300
-        private const val MAX_ID = 150
 
         /** Never a guess: whatever doesn't fit the format as a whole is [FeedAnswer.NotFeed]. */
         fun read(text: String): FeedAnswer = try {
@@ -55,27 +53,19 @@ data class Feed(
             // An entry that can't be read could be a known problem: leaving it out would look like "solved".
             val items = (o.opt("items") as? JSONArray)?.all { item(it as? JSONObject) } ?: return null
             val daily = (o.opt("daily") as? JSONObject)?.let { d ->
-                id(d.opt("id"))?.let { Daily(it, text(d, "title", DeviceText.MAX), text(d, "body", MAX_BODY)) }
+                DeviceText.shortId(d.opt("id"))?.let { Daily(it, text(d, "title", DeviceText.MAX), text(d, "body", MAX_BODY)) }
             }
             return Feed(time(o.opt("checked_at")), level, unread.toSet(), items.sortedByDescending { it.needs }.distinctBy { it.id }, daily)
         }
 
         private fun item(o: JSONObject?): Item? {
-            val id = id(o?.opt("id")) ?: return null
+            val id = DeviceText.shortId(o?.opt("id")) ?: return null
             val title = text(o!!, "title", DeviceText.MAX).ifEmpty { DeviceText.clean(id) }
             // A level from some later version is no reason to alert.
             return Item(id, level(o.opt("level")) == Level.NEEDS, title, text(o, "body", MAX_BODY), (o.opt("url") as? String)?.takeIf { it.length <= FeedUrl.MAX })
         }
 
         private fun level(value: Any?) = Level.entries.firstOrNull { it.name.lowercase() == value }
-
-        /** Ids are never shown. A very long one is cut, with a checksum so that two of them don't become one. */
-        private fun id(value: Any?): String? {
-            val id = (value as? String)?.ifEmpty { null } ?: return null
-            if (id.length <= MAX_ID) return id
-            val sum = MessageDigest.getInstance("SHA-256").digest(id.toByteArray()).joinToString("") { "%02x".format(it) }
-            return id.take(MAX_ID) + "~" + sum.take(32)
-        }
 
         private fun text(o: JSONObject, key: String, max: Int) = DeviceText.clean(o.opt(key) as? String ?: "", max)
 

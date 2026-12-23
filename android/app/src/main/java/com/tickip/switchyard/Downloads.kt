@@ -155,8 +155,7 @@ object Downloads {
                 val next = conn.getHeaderField("Location")
                 when {
                     code in 300..399 && next != null -> {
-                        url = URL(URL(url), next).toString()
-                        if (Address.parse(url) == null) throw Failure(R.string.download_failed)
+                        url = DownloadRules.redirect(url, next) ?: throw Failure(R.string.download_failed)
                     }
                     code == 401 || code == 403 -> throw Failure(R.string.download_login)
                     code !in 200..299 -> throw Failure(R.string.download_refused, code)

@@ -6,7 +6,8 @@ import org.json.JSONObject
 
 /**
  * The site list as text: for the phone's own storage (with ids) and for the
- * exported file (without). Neither ever holds a password or a cookie.
+ * exported file (without). Neither ever holds a password or a cookie. What a site may do on
+ * this phone (notifications, running in the background) isn't in the file, so a file can't grant it.
  */
 object SiteFile {
     const val MAX_BYTES = 256 * 1024
@@ -26,7 +27,7 @@ object SiteFile {
     // ── the phone's own copy ─────────────────────────────────────────
 
     fun encode(sites: List<Site>): String = JSONArray().apply {
-        sites.forEach { put(json(it).put("id", it.id).put("storage", it.storage)) }
+        sites.forEach { put(json(it).put("id", it.id).put("storage", it.storage).put("notes", it.notes.name).put("background", it.background)) }
     }.toString()
 
     fun decode(text: String?): List<Site> = try {
@@ -34,7 +35,11 @@ object SiteFile {
         (0 until array.length()).mapNotNull { i ->
             val o = array.opt(i) as? JSONObject
             val id = o?.opt("id") as? String
-            if (o == null || id.isNullOrEmpty()) null else read(o, id)?.copy(storage = o.opt("storage") as? String ?: "")
+            if (o == null || id.isNullOrEmpty()) null else read(o, id)?.copy(
+                storage = o.opt("storage") as? String ?: "",
+                notes = NotePermission.read(o.opt("notes")),
+                background = o.opt("background") == true,
+            )
         }.distinctBy { it.id }
     } catch (_: JSONException) {
         emptyList()
@@ -107,6 +112,6 @@ class ImportPlan(private val existing: List<Site>, private val file: List<Site>)
     /** Keeps the list as it is and puts the new ones at the end. */
     fun add(): List<Site> = existing + file.filter { it.url !in known }
 
-    /** The file's list instead; sites with the same address keep their id, so their icons, logins and last page stay. */
-    fun replace(): List<Site> = file.map { s -> known[s.url]?.let { s.copy(id = it.id) } ?: s }
+    /** The file's list instead; sites with the same address keep their id, so their icons, logins, last page and permissions stay. */
+    fun replace(): List<Site> = file.map { s -> known[s.url]?.let { s.copy(id = it.id, notes = it.notes, background = it.background) } ?: s }
 }

@@ -1,5 +1,9 @@
 package com.tickip.switchyard
 
+import java.net.IDN
+import java.net.InetAddress
+import java.net.UnknownHostException
+
 /*
  * The rules that keep sites apart, as plain code without Android in it, so they can be tested on the JVM.
  */
@@ -36,14 +40,16 @@ object SiteStorage {
 /** What a page may load from. */
 object RequestRule {
     /**
-     * True when a request from the site on [own] must not go out: files on the phone, and any
-     * address of another site in the list ([listed] holds their origins).
+     * True when a request from the site on [own] must not go out: files on the phone, any address
+     * of another site in the list ([listed] holds their origins), and for a site with a public
+     * address any private one: a page from the internet has no business on the home network.
      */
     fun isBlocked(url: String, own: String?, listed: Set<String>): Boolean {
         val scheme = url.substringBefore(':', "").lowercase()
         if (scheme == "content" || scheme == "file") return true
         val origin = Address.origin(url) ?: return false
-        return origin != own && origin in listed
+        if (origin == own) return false
+        return origin in listed || (own != null && PrivateHost.isIn(url) && !PrivateHost.isIn(own))
     }
 
     /**
@@ -55,6 +61,42 @@ object RequestRule {
         val from = Address.parse(own) ?: return false
         return to.origin == from.origin || to.host != from.host
     }
+}
+
+/** Addresses that only mean something on this phone or its own network. Goes by what is written; nothing is looked up. */
+object PrivateHost {
+    private val endings = listOf("localhost", "local", "lan", "home.arpa", "internal")
+
+    fun isIn(url: String): Boolean = Address.parse(url)?.let { isPrivate(it.host) } == true
+
+    fun isPrivate(written: String): Boolean {
+        // Letters from other scripts can stand for plain ones; whoever connects would read them like that.
+        val plain = if (written.all { it.code < 128 }) written else try { IDN.toASCII(written) } catch (_: IllegalArgumentException) { return true }
+        val host = plain.lowercase().removeSuffix(".")
+        if (host.startsWith("[")) return isPrivate(numbers(host.removeSurrounding("[", "]")) ?: return true)
+        if ('.' !in host || endings.any { host.endsWith(".$it") }) return true
+        // Browsers read a name that ends in a number as an IPv4 address, whatever way it is written.
+        if (!host.substringAfterLast('.').matches(Regex("[0-9]+|0x[0-9a-f]*"))) return false
+        val parts = host.split('.').map { p -> p.takeIf { it == "0" || !it.startsWith("0") }?.toIntOrNull()?.takeIf { it in 0..255 } ?: return true }
+        return parts.size != 4 || isPrivate(InetAddress.getByAddress(ByteArray(4) { parts[it].toByte() }))
+    }
+
+    /** An IPv6 address; only the characters of one get this far, so Java doesn't take it for a name. */
+    private fun numbers(ip: String): InetAddress? =
+        if (':' !in ip || ip.any { it !in "0123456789abcdef:." }) null
+        else try { InetAddress.getByName(ip) } catch (_: UnknownHostException) { null }
+
+    private fun isPrivate(address: InetAddress): Boolean {
+        val b = address.address
+        if (b.size == 4 && b[0].toInt() == 0) return true
+        // IPv4 inside IPv6: the old form that is all zeros up front (:: and ::1 too), and 64:ff9b::, which some networks translate.
+        if (b.size == 16 && (b.take(12).all { it.toInt() == 0 } || b.take(12) == translated)) {
+            return isPrivate(InetAddress.getByAddress(b.copyOfRange(12, 16)))
+        }
+        return NetKind.of(address) != NetKind.INTERNET
+    }
+
+    private val translated = listOf(0, 0x64, 0xFF, 0x9B, 0, 0, 0, 0, 0, 0, 0, 0).map { it.toByte() }
 }
 
 /** Whose pop-up login a page ran into. */

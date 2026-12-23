@@ -67,8 +67,8 @@ sealed class Route {
     }
 }
 
-/** Which sites stay loaded: the last [max] used, most recent first. */
-class RecentSites(private val max: Int) {
+/** Which sites stay loaded: the last [max] used, most recent first, and any that [keep] says must stay. */
+class RecentSites(private val max: Int, private val keep: (String) -> Boolean = { false }) {
     private val ids = ArrayList<String>()
     val all: List<String> get() = ids.toList()
 
@@ -81,10 +81,10 @@ class RecentSites(private val max: Int) {
 
     fun remove(id: String) { ids.remove(id) }
 
-    /** Keeps the [count] most recent; returns the dropped ones. */
+    /** Keeps the [count] most recent besides those that must stay; returns the dropped ones. */
     fun trimTo(count: Int): List<String> {
-        val dropped = ids.drop(count)
-        while (ids.size > count) ids.removeAt(ids.size - 1)
+        val dropped = ids.filterNot(keep).drop(count)
+        ids.removeAll(dropped.toSet())
         return dropped
     }
 }

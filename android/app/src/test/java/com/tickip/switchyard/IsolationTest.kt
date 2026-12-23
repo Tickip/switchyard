@@ -118,6 +118,37 @@ class IsolationTest {
         assertFalse(RequestRule.isBlocked(b.url, null, emptySet()))
     }
 
+    @Test fun privateAddresses() {
+        val private = listOf(
+            "10.0.0.1", "10.255.255.255", "172.16.0.1", "172.31.255.255", "192.168.0.1", "127.0.0.1", "127.9.9.9", "169.254.1.1", "0.0.0.0",
+            "100.64.0.1", "100.127.255.255", "10.0.0.1.", "localhost", "a.localhost", "router", "nas.local", "NAS.LAN", "x.home.arpa", "x.internal", "nas.local.",
+            "[::1]", "[::]", "[fe80::1]", "[fd00::1]", "[fc00::1]", "[::ffff:10.0.0.1]", "[::ffff:a00:1]", "[::10.0.0.1]", "[64:ff9b::a00:1]",
+            // Other ways to write numbers, and what can't be read.
+            "2130706433", "127.1", "0x7f.0.0.1", "0177.0.0.1", "10.0.0.256", "[zz]", "[1:2]", "nas.\uFF4C\uFF41\uFF4E", "\uFF11\uFF10.0.0.1", "10\u30020\u30020\u30021",
+        )
+        val public = listOf(
+            "example.com", "9.255.255.255", "11.0.0.1", "172.15.0.1", "172.32.0.1", "192.0.2.10", "192.167.0.1", "100.63.0.1", "100.128.0.1", "169.253.0.1",
+            "local.example.com", "notlocal.example", "lan.example", "x.y1", "b\u00FCcher.example", "[2001:db8::1]", "[::ffff:192.0.2.1]", "[64:ff9b::c000:201]",
+        )
+        for (host in private) assertTrue(host, PrivateHost.isPrivate(host))
+        for (host in public) assertFalse(host, PrivateHost.isPrivate(host))
+    }
+
+    @Test fun aPublicSiteStaysOutOfThePrivateNetwork() {
+        fun blocked(own: String, url: String) = RequestRule.isBlocked(url, Address.origin(own), emptySet())
+        for (url in listOf("http://10.0.0.1/", "https://router/", "http://nas.local:8080/x", "http://[fd00::1]/", "http://localhost:3000/", "http://user@10.0.0.1/")) {
+            assertTrue(url, blocked("https://example.com/", url))
+            // A site at home does what it did before.
+            assertFalse(url, blocked("http://192.168.0.1/", url))
+            assertFalse(url, blocked("http://hub.local/", url))
+        }
+        assertFalse(blocked("https://example.com/", "https://cdn.example.com/x.js"))
+        assertFalse(blocked("http://192.168.0.1/", "https://cdn.example.com/x.js"))
+        assertFalse(blocked("https://example.com/", "data:text/plain,x"))
+        // Whose worker it is isn't known without separate storage.
+        assertFalse(RequestRule.isBlocked("http://10.0.0.1/", null, emptySet()))
+    }
+
     @Test fun downloadCookiesStayOffOtherPortsOfTheHost() {
         assertTrue(RequestRule.mayCarryCookies("http://192.0.2.10/file", a.url))
         assertFalse(RequestRule.mayCarryCookies("http://192.0.2.10:9000/file", a.url))

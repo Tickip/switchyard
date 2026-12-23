@@ -49,7 +49,7 @@ sealed class Problem {
 }
 
 /** One loaded site: its WebView and what the app knows about it. Main thread, except where noted. */
-class SiteTab(private val activity: Activity, var site: Site, private val prefs: Prefs, private val host: Host) {
+class SiteTab(private val activity: Activity, site: Site, private val prefs: Prefs, private val host: Host) {
 
     interface Host {
         fun isShown(tab: SiteTab): Boolean
@@ -61,6 +61,8 @@ class SiteTab(private val activity: Activity, var site: Site, private val prefs:
         /** Asks before opening [uri] at the site with [siteId], or in the browser when null. */
         fun askToOpen(tab: SiteTab, siteId: String?, uri: Uri)
         fun openOutside(uri: Uri)
+        /** Asks whether the site may show notifications; [SiteTab.notesAnswered] follows. */
+        fun askNotes(tab: SiteTab)
         fun sayBlocked()
         fun askLogin(tab: SiteTab)
         fun chooseFiles(callback: ValueCallback<Array<Uri>>, multiple: Boolean): Boolean
@@ -69,8 +71,14 @@ class SiteTab(private val activity: Activity, var site: Site, private val prefs:
         fun downloadFailed(messageRes: Int)
     }
 
+    var site: Site = site
+        set(value) {
+            field = value
+            notes.update(value)
+        }
+
     /** With the site's own storage from the very first moment. */
-    val web = WebView(activity).also { Profiles.attach(it, site) }
+    val web = SiteWebView(activity).also { Profiles.attach(it, site) }
     private val cookies = Profiles.cookies(site)
 
     var problem: Problem? = null
@@ -92,6 +100,9 @@ class SiteTab(private val activity: Activity, var site: Site, private val prefs:
     private val ports = PortsSeen()
     private val guard = LoginGuard()
     private val gate = LinkGate()
+    private val notes = PageNotes(activity, web, site, touches = { touches }) {
+        host.canAsk(this).also { if (it) host.askNotes(this) }
+    }
 
     /** Read on other threads. A tab never changes origin: that makes it another tab. */
     private val ownOrigin = Address.origin(site.url)
@@ -170,6 +181,12 @@ class SiteTab(private val activity: Activity, var site: Site, private val prefs:
     /** Puts cookies on file now rather than in a while. */
     fun flush() = cookies.flush()
 
+    /** [shown]: it is the one on screen. [runs]: it goes on whether or not it is; see [RunRule]. */
+    fun run(shown: Boolean, runs: Boolean) {
+        web.setRuns(runs)
+        notes.setAway(!shown)
+    }
+
     fun close() {
         flush()
         closed = true
@@ -236,6 +253,15 @@ class SiteTab(private val activity: Activity, var site: Site, private val prefs:
         return true
     }
 
+    // ── notifications ────────────────────────────────────────────────
+
+    /** The box is gone; [site] has the answer, if there was one. */
+    fun notesAnswered() { if (!closed) notes.answered(site) }
+
+    fun noteTapped(key: String) = notes.tapped(key)
+
+    fun noteSwiped(key: String) = notes.closed(key)
+
     // ── WebView ──────────────────────────────────────────────────────
 
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
@@ -262,6 +288,7 @@ class SiteTab(private val activity: Activity, var site: Site, private val prefs:
         web.setBackgroundColor(activity.getColor(R.color.bg))
         web.webViewClient = Client()
         web.webChromeClient = Chrome()
+        notes.start()
         web.setDownloadListener { url, userAgent, disposition, type, _ -> download(url, userAgent, disposition, type) }
         web.setOnKeyListener { _, _, event ->
             if (event.action == KeyEvent.ACTION_DOWN) gate.onTouch()

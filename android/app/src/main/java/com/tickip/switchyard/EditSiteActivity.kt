@@ -8,6 +8,7 @@ import android.text.format.DateUtils
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
+import android.widget.RadioGroup
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
@@ -44,11 +45,21 @@ class EditSiteActivity : Activity() {
             alertDown.isChecked = site.alertDown
             alertPrinter.isChecked = site.alertPrinter
             alertFeed.isChecked = site.alertFeed
+            notes.check(noteChoices.getValue(site.notes))
+            background.isChecked = site.background
             // Without the site's own part, so it stays right when the address above changes.
             feedAddress.setText(site.feedUrl?.removePrefix(Address.parse(site.url)!!.base) ?: "")
         }
         for (switch in listOf(alertDown, alertPrinter, alertFeed)) switch.setOnCheckedChangeListener { _, on ->
             // Not when Android puts the switches back after turning the phone.
+            if (on && hasWindowFocus()) Alerts.askPermission(this, REQUEST_NOTIFICATIONS)
+            showAlerts()
+        }
+        notes.setOnCheckedChangeListener { _, id ->
+            if (id == R.id.notes_allowed && hasWindowFocus()) Alerts.askPermission(this, REQUEST_NOTIFICATIONS)
+            showAlerts()
+        }
+        background.setOnCheckedChangeListener { _, on ->
             if (on && hasWindowFocus()) Alerts.askPermission(this, REQUEST_NOTIFICATIONS)
             showAlerts()
         }
@@ -70,6 +81,12 @@ class EditSiteActivity : Activity() {
     private val alertFeed by lazy { findViewById<Switch>(R.id.alert_feed) }
     private val feedAddress by lazy { findViewById<EditText>(R.id.feed_address) }
     private val feedKey by lazy { findViewById<EditText>(R.id.feed_key) }
+
+    private val notes by lazy { findViewById<RadioGroup>(R.id.notes) }
+    private val noteChoices = mapOf(
+        NotePermission.ASK to R.id.notes_ask, NotePermission.ALLOWED to R.id.notes_allowed, NotePermission.BLOCKED to R.id.notes_blocked,
+    )
+    private val background by lazy { findViewById<Switch>(R.id.background) }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
@@ -118,6 +135,8 @@ class EditSiteActivity : Activity() {
             alertPrinter = alertPrinter.isChecked,
             alertFeed = alertFeed.isChecked,
             feedUrl = feedUrl,
+            notes = noteChoices.entries.first { it.value == notes.checkedRadioButtonId }.key,
+            background = background.isChecked,
         )
         SiteChanges.listChanged(this, prefs, SiteList.put(sites, site))
         if (old == null) prefs.currentId = site.id
@@ -159,7 +178,8 @@ class EditSiteActivity : Activity() {
         val last = site?.let { Alerts.state(this, it).last }
         show(R.id.alert_down_note, alertDown.isChecked)
         show(R.id.alerts, on)
-        show(R.id.alerts_blocked, on && !Alerts.allowed(this))
+        val pagesMay = notes.checkedRadioButtonId == R.id.notes_allowed
+        show(R.id.alerts_blocked, on && !Alerts.allowed(this) || (pagesMay || background.isChecked) && !WebNotes.allowed(this))
         val url = Address.normalize(address.text.toString())
         // Once a check got through, the printer evidently doesn't need one.
         val works = last?.printer == LastCheck.Printer.OK

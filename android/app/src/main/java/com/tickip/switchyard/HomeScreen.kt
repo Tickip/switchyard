@@ -20,6 +20,9 @@ object HomeScreen {
     /** With an alert of the site's own: which one. The app looks up what it stored for it; this is never an address. */
     const val EXTRA_ITEM_ID = "item_id"
 
+    /** With a notification a website made: which one. */
+    const val EXTRA_NOTE_KEY = "note_key"
+
     private const val PREFIX = "site-"
 
     /** Android shows its own box to confirm and place the icon. */

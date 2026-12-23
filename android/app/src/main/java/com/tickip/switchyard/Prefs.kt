@@ -14,7 +14,7 @@ class Prefs(context: Context) {
         get() = SiteFile.decode(sp.getString("sites", null))
         set(value) {
             val before = sites
-            val named = SiteStorage.assign(before, value) { UUID.randomUUID().toString().take(8) }
+            val named = SiteStorage.assign(before, NotePermission.afterChange(before, value)) { UUID.randomUUID().toString().take(8) }
             val edit = sp.edit().putString("sites", SiteFile.encode(named))
             val now = named.associateBy { it.id }
             for (old in before) if (now[old.id]?.url != old.url) edit.remove("last_${old.id}")

@@ -114,5 +114,6 @@ object SiteChanges {
         HomeScreen.listChanged(activity, sites)
         FeedKeys(activity).keepOnly(sites)
         Alerts.listChanged(activity, sites)
+        WebNotes.listChanged(activity, prefs.sites)
     }
 }

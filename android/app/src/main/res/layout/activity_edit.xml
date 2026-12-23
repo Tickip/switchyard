@@ -97,6 +97,52 @@
             android:inputType="textUri"
             android:maxLines="1" />
 
+        <TextView
+            style="@style/Label"
+            android:text="@string/notes_label" />
+
+        <TextView
+            style="@style/Hint"
+            android:text="@string/notes_intro" />
+
+        <RadioGroup
+            android:id="@+id/notes"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:checkedButton="@id/notes_ask"
+            android:contentDescription="@string/notes_label">
+
+            <RadioButton
+                android:id="@+id/notes_ask"
+                style="@style/Choice"
+                android:text="@string/notes_ask" />
+
+            <RadioButton
+                android:id="@+id/notes_allowed"
+                style="@style/Choice"
+                android:text="@string/notes_allow" />
+
+            <RadioButton
+                android:id="@+id/notes_blocked"
+                style="@style/Choice"
+                android:text="@string/notes_block" />
+        </RadioGroup>
+
+        <Switch
+            android:id="@+id/background"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:text="@string/background_label"
+            android:textColor="@color/text"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            style="@style/Hint"
+            android:text="@string/background_intro" />
+
         <Switch
             android:id="@+id/alert_down"
             android:layout_width="match_parent"
@@ -203,30 +249,30 @@
         </LinearLayout>
 
         <LinearLayout
+            android:id="@+id/alerts_blocked"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                style="@style/Hint"
+                android:text="@string/alerts_blocked"
+                android:textColor="@color/error" />
+
+            <Button
+                android:id="@+id/alerts_allow"
+                style="@style/PlainButton"
+                android:text="@string/alerts_allow" />
+        </LinearLayout>
+
+        <LinearLayout
             android:id="@+id/alerts"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:orientation="vertical"
             android:visibility="gone">
-
-            <LinearLayout
-                android:id="@+id/alerts_blocked"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:visibility="gone">
-
-                <TextView
-                    style="@style/Hint"
-                    android:text="@string/alerts_blocked"
-                    android:textColor="@color/error" />
-
-                <Button
-                    android:id="@+id/alerts_allow"
-                    style="@style/PlainButton"
-                    android:text="@string/alerts_allow" />
-            </LinearLayout>
 
             <TextView
                 android:id="@+id/alert_status"

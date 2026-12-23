@@ -40,4 +40,20 @@ class DownloadRulesTest {
         assertFalse(DownloadRules.isUnexpectedPage("application/octet-stream", "text/html", "report.html"))
         assertFalse(DownloadRules.isUnexpectedPage("text/csv", null, "a.csv"))
     }
+
+    /** Downloads are the app's own requests: every step, also after a redirect, is held to the rule for pages. */
+    @Test fun aRedirectDoesNotGetAPublicSiteIntoThePrivateNetwork() {
+        val from = "https://files.example.com/a/b"
+        fun mayGo(location: String): Boolean =
+            DownloadRules.redirect(from, location)?.let { !RequestRule.isBlocked(it, "https://example.com:443", emptySet()) } == true
+        for (fine in listOf("/c", "c?x=1", "//cdn.example.com/c", "https://192.0.2.10/c", "http://example.com?@10.0.0.1/")) assertTrue(fine, mayGo(fine))
+        val bad = listOf(
+            "http://10.0.0.1/", "//10.0.0.1/", "http://router/", "http://nas.local/x", "http://localhost:8080/", "http://[::1]/", "http://2130706433/",
+            "http://example.com@10.0.0.1/", "http://example.com\\@10.0.0.1/", "file:///sdcard/x", "ftp://example.com/x", "nonsense://x",
+        )
+        for (url in bad) assertFalse(url, mayGo(url))
+        assertEquals("https://files.example.com/a/c", DownloadRules.redirect(from, "c"))
+        // A site at home may still send a download on to another device there.
+        assertFalse(RequestRule.isBlocked("http://10.0.0.1/", "http://10.0.0.2:80", emptySet()))
+    }
 }

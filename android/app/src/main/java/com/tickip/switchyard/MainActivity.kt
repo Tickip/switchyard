@@ -38,6 +38,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         /** How many sites stay loaded, the one on screen included. */
         private const val MAX_LOADED = 4
         private const val REQUEST_FILES = 1
+        private const val REQUEST_NOTIFICATIONS = 2
     }
 
     private lateinit var prefs: Prefs
@@ -56,7 +57,9 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     private lateinit var notice: View
 
     private val tabs = mutableMapOf<String, SiteTab>()
-    private val recent = RecentSites(MAX_LOADED)
+
+    /** Sites that go on in the background stay loaded whatever else is opened: that is what the user chose. */
+    private val recent = RecentSites(MAX_LOADED) { tabs[it]?.site?.background == true }
 
     /** History of sites that are not loaded any more; kept in memory only. */
     private var dropped = SavedPages<Bundle>()
@@ -64,6 +67,16 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     /** A site and the page to open there, from a tapped alert; for the next [catchUp]. */
     private var wanted: Pair<String, String>? = null
+
+    /** A site and which of its page's notifications was tapped; for the page, once it is on screen. */
+    private var tapped: Pair<String, String>? = null
+
+    /** The site whose page waits for Android's own question about notifications. */
+    private var askingAndroid: SiteTab? = null
+
+    /** Sites that ran in the background before this screen was rebuilt; to be loaded again. */
+    private var revive = emptyList<String>()
+    private val settler = { settle() }
     private var appNotice: AlertDialog? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var onScreen = false
@@ -95,12 +108,17 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
         // Switching between dark and light rebuilds this screen. The loaded sites' history is
         // handed over in memory; after Android closed the app, each site's last page is on file.
-        @Suppress("UNCHECKED_CAST", "DEPRECATION")
-        (lastNonConfigurationInstance as? SavedPages<Bundle>)?.let { dropped = it }
+        @Suppress("DEPRECATION")
+        (lastNonConfigurationInstance as? Rebuilt)?.let {
+            dropped = it.pages
+            revive = it.background
+        }
 
         val rebuilt = savedInstanceState != null
         updater.onCreate(rebuilt)
         Downloads.listener = this
+        Background.listener = settler
+        WebNotes.onSwiped = { site, key -> tabs[site]?.noteSwiped(key) }
         if (!rebuilt) {
             takeIntent(intent)
             if (prefs.sites.isEmpty()) edit(null)
@@ -121,6 +139,10 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
                 if (site != null) {
                     prefs.currentId = site.id
                     wanted = Alerts.opened(this, site, intent.getStringExtra(HomeScreen.EXTRA_ITEM_ID))?.let { site.id to it }
+                    intent.getStringExtra(HomeScreen.EXTRA_NOTE_KEY)?.let {
+                        WebNotes.close(this, site.id, it)
+                        tapped = site.id to it
+                    }
                 } else Toast.makeText(this, R.string.site_gone, Toast.LENGTH_LONG).show()
                 picker.hide()
                 links.hide()
@@ -135,8 +157,11 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     override fun onResume() {
         super.onResume()
         onScreen = true
-        shown?.web?.onResume()
+        Background.allowAgain()
+        reviveBackground()
         catchUp()
+        tapped?.let { (site, key) -> tabs[site]?.noteTapped(key) }
+        tapped = null
         updater.onResume()
         tellAboutSharedStorage()
         tellAboutPrinterLogin()
@@ -145,7 +170,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     override fun onPause() {
         onScreen = false
-        shown?.web?.onPause()
+        settle()
         tabs.values.forEach { it.flush() }
         super.onPause()
     }
@@ -153,12 +178,19 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     @Deprecated("Plain Activity has no newer way to hand things to its rebuilt self")
     override fun onRetainNonConfigurationInstance(): Any {
         tabs.values.forEach { tab -> tab.save()?.let { dropped.put(tab.site, it) } }
-        return dropped
+        return Rebuilt(dropped, tabs.values.filter { it.site.background }.map { it.site.id })
     }
+
+    private class Rebuilt(val pages: SavedPages<Bundle>, val background: List<String>)
 
     override fun onDestroy() {
         updater.onDestroy()
         if (Downloads.listener === this) Downloads.listener = null
+        if (Background.listener === settler) {
+            Background.listener = null
+            WebNotes.onSwiped = null
+            Background.keep(this, emptyList(), onScreen = false)
+        }
         downloadBar.cancelTimer()
         picker.hide()
         links.hide()
@@ -209,34 +241,63 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         val page = wanted?.takeIf { it.first == target?.id }?.second
         wanted = null
         if (target == null) render() else if (page != null) open(target, page, fresh = true) else if (shown?.site?.id != target.id) open(target) else render()
+        settle()
+    }
+
+    /** After anything that changes which sites are loaded, shown or allowed to go on: lets each run or not. */
+    private fun settle() {
+        for (tab in tabs.values) {
+            val isShown = tab === shown
+            val allowed = tab.site.notes == NotePermission.ALLOWED
+            tab.run(onScreen && isShown, RunRule.runs(onScreen, isShown, allowed, tab.site.background, Background.isOn))
+        }
+        Background.keep(this, tabs.values.filter { it.site.background }.map { it.site.name }, onScreen)
+    }
+
+    private fun reviveBackground() {
+        for (site in prefs.sites.filter { it.id in revive && it.background && it.id !in tabs }) {
+            recent.use(site.id)
+            start(tabFor(site))
+        }
+        revive = emptyList()
+    }
+
+    /** The site's tab, made if need be; out of sight and with nothing in it yet. */
+    private fun tabFor(site: Site): SiteTab = tabs.getOrPut(site.id) {
+        SiteTab(this, site, prefs, this).also {
+            it.web.visibility = View.GONE
+            pages.addView(it.web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+    }
+
+    /** Loads a new tab where its site was left. */
+    private fun start(tab: SiteTab) {
+        val state = dropped.take(tab.site)
+        if (state == null || !tab.restore(state)) tab.load(prefs.lastPage(tab.site))
     }
 
     /** Puts [site] on screen where it was left, or at [url], loaded anew if [fresh]; [empty] loads nothing yet. */
     private fun open(site: Site, url: String? = null, fresh: Boolean = false, empty: Boolean = false) {
-        val known = tabs[site.id]
-        val tab = known ?: SiteTab(this, site, prefs, this).also {
-            tabs[site.id] = it
-            pages.addView(it.web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        }
+        val isNew = site.id !in tabs
+        val tab = tabFor(site)
         val before = shown
         shown = tab
         prefs.currentId = site.id
         if (before !== tab) {
             prompter.hide()
             links.hide()
-            before?.web?.onPause()
             before?.web?.visibility = View.GONE
             tab.web.visibility = View.VISIBLE
-            tab.web.onResume()
+            settle()
             tab.web.requestFocus()
             swipe.isRefreshing = false
         }
         recent.use(site.id).forEach { drop(it) }
-        val state = dropped.take(site)
+        if (empty || url != null) dropped.remove(site.id)
         when {
             empty -> Unit
             url != null -> if (fresh) tab.loadFresh(url) else tab.load(url)
-            known == null -> if (state == null || !tab.restore(state)) tab.load(prefs.lastPage(site))
+            isNew -> start(tab)
             // It couldn't be reached last time; it may be back.
             tab.problem is Problem.Unreachable -> tab.reload()
         }
@@ -263,6 +324,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         }
         pages.removeView(tab.web)
         tab.close()
+        settle()
     }
 
     private fun render() {
@@ -378,6 +440,21 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         val url = uri.toString()
         val target = siteId?.let { prefs.site(it) ?: return }
         links.ask(tab.site.name, target?.name, url) { if (target != null) open(target, url) else openOutside(uri) }
+    }
+
+    override fun askNotes(tab: SiteTab) = links.askNotes(tab.site) { answer ->
+        val site = prefs.site(tab.site.id)
+        if (answer != null && site != null && Address.sameOrigin(site.url, tab.site.url)) {
+            prefs.sites = SiteList.put(prefs.sites, site.copy(notes = answer))
+            tab.site = prefs.site(site.id)!!
+        }
+        if (answer == NotePermission.ALLOWED && Alerts.askPermission(this, REQUEST_NOTIFICATIONS)) askingAndroid = tab else tab.notesAnswered()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (requestCode != REQUEST_NOTIFICATIONS) return
+        askingAndroid?.notesAnswered()
+        askingAndroid = null
     }
 
     override fun sayBlocked() = Toast.makeText(this, R.string.link_blocked, Toast.LENGTH_SHORT).show()

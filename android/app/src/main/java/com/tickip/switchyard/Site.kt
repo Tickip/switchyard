@@ -19,6 +19,10 @@ data class Site(
     /** Show the alerts that the site offers itself at [feedUrl], which is on its own origin. */
     val alertFeed: Boolean = false,
     val feedUrl: String? = null,
+    /** Whether its pages may show notifications. Belongs to the origin, and is never exported; see [NotePermission]. */
+    val notes: NotePermission = NotePermission.ASK,
+    /** Keep it running after the app leaves the screen. Never exported either. */
+    val background: Boolean = false,
 ) {
     val hasAlerts: Boolean get() = alertDown || alertPrinter || alertFeed
 

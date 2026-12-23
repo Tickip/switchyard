@@ -30,6 +30,16 @@ class SiteFileTest {
         assertEquals("", (file("""[{"address":"192.0.2.9","storage":"id-a","id":"id-a"}]""") as Parsed.Ok).sites.single().storage)
     }
 
+    @Test fun whatASiteMayDoStaysOnThePhone() {
+        val may = c.copy(notes = NotePermission.ALLOWED, background = true)
+        assertEquals(listOf(may), SiteFile.decode(SiteFile.encode(listOf(may))))
+        assertEquals(listOf(c.copy(id = "new-1")), (import(SiteFile.export(listOf(may))) as Parsed.Ok).sites)
+        // A file can't grant it either, and bringing one in doesn't take away what the user chose.
+        val read = (file("""[{"address":"https://example.com/","notes":"ALLOWED","background":true}]""") as Parsed.Ok).sites.single()
+        assertEquals(NotePermission.ASK to false, read.notes to read.background)
+        assertEquals(may, ImportPlan(listOf(may), listOf(c.copy(id = "x"))).replace().single())
+    }
+
     @Test fun alertSwitchesTravelWithTheList() {
         val on = a.copy(alertDown = true, alertPrinter = true)
         assertEquals(listOf(on, b), SiteFile.decode(SiteFile.encode(listOf(on, b))))

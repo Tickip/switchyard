@@ -3,6 +3,7 @@ package com.tickip.switchyard
 import org.json.JSONException
 import org.json.JSONObject
 import java.net.InetAddress
+import java.security.MessageDigest
 
 /*
  * When an alert is due, as plain code without Android in it, so it can be tested on the JVM.
@@ -135,6 +136,7 @@ data class PrinterStatus(val state: PrinterState, val job: Long? = null, val per
 /** Text that comes from a device: anybody can name a file, so it is cut short and can't play tricks with the layout. */
 object DeviceText {
     const val MAX = 60
+    private const val MAX_ID = 150
 
     fun clean(text: String, max: Int = MAX): String {
         val out = StringBuilder()
@@ -152,6 +154,14 @@ object DeviceText {
         val s = out.toString().replace(Regex(" {2,}"), " ").trim()
         if (s.codePointCount(0, s.length) <= max) return s
         return s.substring(0, s.offsetByCodePoints(0, max - 1)).trimEnd() + "…"
+    }
+
+    /** Ids are never shown. A very long one is cut, with a checksum so that two of them don't become one. Null when there is none. */
+    fun shortId(value: Any?): String? {
+        val id = (value as? String)?.ifEmpty { null } ?: return null
+        if (id.length <= MAX_ID) return id
+        val sum = MessageDigest.getInstance("SHA-256").digest(id.toByteArray()).joinToString("") { "%02x".format(it) }
+        return id.take(MAX_ID) + "~" + sum.take(32)
     }
 }
 

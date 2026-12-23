@@ -34,16 +34,21 @@ no signing key, password or token is stored in it or its history.
   and for a Prusa printer with PrusaLink when a print finishes or stops, or the
   printer pauses, needs attention or reports an error. Tap one to open the site.
   A site can also [offer its own alerts](#alerts-from-a-site).
+- **Website notifications.** A site can show the notifications it also shows in a
+  browser, once you allow it, [while it is open in the app](#website-notifications).
+- **Run in the background**, off until you switch it on for a site: it goes on after
+  you leave the app.
 - **Home screen icons.** Give a site its own icon that opens the app right there.
 - **Save the list to a file** and bring it back, on this phone or another one.
   The file holds names, addresses and settings (alert switches too), never
-  passwords or logins.
+  passwords or logins. What a site may do on this phone (notifications, running in
+  the background) isn't in it either, so a file from somebody else can't grant that.
 - Follows the phone's light or dark mode.
 
 Everything you enter stays on the phone. By itself the app
 contacts only GitHub, to look for a new version, and the sites you switched
 alerts on for (see [Alerts](#alerts)). Pages can't use the camera, microphone or
-location, or send notifications.
+location. They can show notifications only when you allow it for that site.
 
 ### Security notes
 
@@ -62,6 +67,11 @@ location, or send notifications.
   once, and permanently in **Settings**.
 - **Requests between your sites.** A page can't load anything (images, frames,
   scripts, background requests, forms) from another site in your list.
+- **Requests into your home network.** A site with a public address can't load
+  anything from a private one, on your list or not: `10.x`, `172.16–31.x`,
+  `192.168.x`, `100.64–127.x`, the phone itself, their IPv6 counterparts, names
+  without a dot, and names that end in `.local`, `.lan`, `.home.arpa`, `.internal` or
+  `.localhost`. Sites that have a private address themselves work as before.
 - **Pop-up logins** only work for a site's own host and port. Android tells the
   app the host but not the port, so the app works the port out from what the
   page loaded. When more than one port of that host is in use, it asks each
@@ -73,7 +83,8 @@ location, or send notifications.
   on somebody else's network a device at the same address could receive it. So
   use a key that opens nothing but the alerts.
 - **Downloads** use only the cookies and login of the site they started from,
-  and stop when they are sent on to another site in your list.
+  and stop when they are sent on to another site in your list, or from a public
+  site into your home network.
 - The step from 0.1.0 to 0.1.1 removes the old shared cookies, so you log in to
   your sites once more.
 
@@ -81,10 +92,15 @@ What this does not cover:
 
 - WebSockets, and requests that a server redirects to another of your sites,
   are not seen by the app and so not blocked. They do go out without the other
-  site's cookies.
-- Addresses that aren't on your list are not blocked, and that includes another
-  name for a listed one (`nas.local` and `192.0.2.10`, say). A site can still
-  reach other devices on your network that way, as in any browser.
+  site's cookies. The same goes for requests into your home network. (For
+  downloads the app does see each redirect.)
+- The app goes by the address as written and looks nothing up. An ordinary name that
+  leads to a device at home counts as public. So a public site can still reach that
+  device by such a name, and a site you open by such a name can't load things from a
+  private address.
+- For a site at home, addresses that aren't on your list are not blocked, and that
+  includes another name for a listed one (`nas.local` and `192.0.2.10`, say). It
+  can still reach other devices on your network that way, as in any browser.
 - Cookies don't know about ports. When a page loads something from another port
   of its own host that isn't on your list, its own cookies go along.
 - Because of redirects the app can't see, the port it works out for a pop-up
@@ -97,11 +113,68 @@ What this does not cover:
 - A password manager fills in by host, and may offer one site's password on
   another port of the same machine.
 
+### Website notifications
+
+Android's web view has no notifications for websites, so the app adds them to the
+pages of your sites. When a site asks, the app shows a box with the site's name
+and address. Your answer is kept, and you can change it under **Edit site**. It
+belongs to the scheme, host and port: when those change, the site has to ask again.
+
+What works:
+
+- `new Notification(…)` with title, body, tag, `silent`, `renotify` and `data`, its
+  `click`, `show`, `close` and `error` events, `close()`, `Notification.permission`,
+  `requestPermission()` and `navigator.permissions.query()`.
+- `showNotification()` and `getNotifications()` of a service worker's registration,
+  when the page itself calls them.
+- Plain `http://` sites too, which browsers don't allow.
+
+A tap opens the app at that site, where you left it, and tells the page if it is
+still loaded.
+
+What doesn't:
+
+- **Nothing arrives while the page is closed.** Web Push needs a push service that a
+  web view doesn't have, and the app doesn't pretend otherwise. For news from a site
+  that isn't open there are [alerts from a site](#alerts-from-a-site), which the site
+  has to offer.
+- The page has to be loaded: the four sites you used last are, and those with **Run
+  in the background**. Without that switch it stops soon after you leave the app.
+- Notifications that a service worker makes by itself, such as in answer to a push
+  message, and its `notificationclick` event.
+- Pictures, icons and buttons in a notification. Their addresses are never loaded.
+- A page that opens a new window when its notification is tapped: the app comes up
+  at the site, but the window doesn't.
+- Notifications from frames inside a page.
+- An outdated Android System WebView: pages are then left as they are.
+
+Pages are not trusted with any of this. Your own name for the site always comes
+first, so no site can pose as another. Text is cleaned and cut like that of alerts.
+Up to five per site show at once (older ones make room), and more than 20 in a
+minute are refused. A page can ask once; after a box you closed without an answer,
+it has to be loaded and touched again first.
+
+### Run in the background
+
+Android stops an app soon after it leaves the screen, and the web view stops a page
+that is out of sight after about a minute. With this switch on, a site you have
+opened goes on. Meanwhile Android shows a permanent, silent notification that names
+the sites and has a **Stop** button.
+
+- It lasts until you tap **Stop**, close the app from the list of recent apps, or
+  switch it off. After **Stop** the site goes on again when you come back to the app.
+  After closing the app or restarting the phone, open the site once.
+- It uses more battery: the page runs as if you were looking at it. The page itself is
+  told that it is hidden.
+- With the screen off for long, the phone sleeps, and what a site has to say can come
+  late. Some phones close apps to save battery whatever they do.
+- A site with this switch stays loaded and doesn't count towards the four.
+
 ### Alerts
 
 While at least one site has an alert switched on, the app checks those sites
-about every 15 minutes, using Android's own scheduler. There is no permanent
-notification, and nothing runs when all alerts are off.
+about every 15 minutes, using Android's own scheduler. This needs no permanent
+notification, and nothing is checked when all alerts are off.
 
 - **Stops answering.** Any answer counts as alive, also "not logged in". You get
   one alert after two failed checks in a row, and a quiet one when it is back.
@@ -224,7 +297,7 @@ cd android
 
 The version is set once, in `android/app/build.gradle.kts`. The app's rules
 (what a link does, how sites are kept apart, when an alert is due, which sites stay loaded, when a login is used, what a list
-file may contain) are plain Kotlin with tests that need no phone.
+file may contain, what a page may show as a notification) are plain Kotlin with tests that need no phone.
 
 ### Release signing
 

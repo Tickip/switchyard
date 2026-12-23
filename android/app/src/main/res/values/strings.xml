@@ -47,13 +47,24 @@
     <string name="forget_login">Forget the saved login</string>
     <string name="login_forgotten">Forgotten. A site you\'re logged in to now may stay open until the app is closed completely.</string>
 
+    <!-- What a site may do: website notifications, and running in the background -->
+    <string name="notes_label">Website notifications</string>
+    <string name="notes_intro">The ones a site also shows in a browser. They only come while the site is open in Switchyard. The four sites you used last stay open.</string>
+    <string name="notes_ask">Ask when the site wants to</string>
+    <string name="notes_allow">Allow</string>
+    <string name="notes_block">Block</string>
+    <string name="notes_title">Notifications from %1$s?</string>
+    <string name="notes_text">“%1$s” (%2$s) wants to show you notifications. You can change your answer later under Edit site.</string>
+    <string name="background_label">Run in the background</string>
+    <string name="background_intro">Once you open it, this site goes on when you leave Switchyard, until you close the app or tap Stop in the notification that is there meanwhile. Uses more battery.</string>
+
     <!-- Alerts, in a site's settings -->
     <string name="alert_down_label">Tell me when it stops answering</string>
     <string name="alert_down_note">You get one alert after two failed checks in a row, and a quiet one when it is back. If none of the sites you watch answer, Switchyard tries the others on your list. If those don\'t answer either, it takes it that you\'re away from home and says nothing.</string>
     <string name="alert_printer_label">Printer alerts</string>
     <string name="alert_printer_intro">Only for a Prusa printer with PrusaLink. Tells you when a print finishes or stops, and when the printer pauses, needs you or reports an error.</string>
     <string name="alerts_limits">Switchyard checks about every 15 minutes, so alerts can come late, and battery saving can delay them more. It only works while the phone can reach the site: on your home network, or through a VPN.</string>
-    <string name="alerts_blocked">Android doesn\'t let Switchyard show notifications, so you won\'t see any alerts.</string>
+    <string name="alerts_blocked">Android doesn\'t let Switchyard show notifications, so you won\'t see any.</string>
     <string name="alerts_allow">Open notification settings</string>
     <string name="alert_check_now">Save and check now</string>
     <string name="alert_checking">Checking…</string>
@@ -118,6 +129,10 @@
     <string name="channel_down">Sites that stop answering</string>
     <string name="channel_feed">Alerts from sites</string>
     <string name="channel_daily">Daily messages from sites</string>
+    <string name="channel_web">Website notifications</string>
+    <string name="channel_background">Running in the background</string>
+    <string name="background_title">Running in the background</string>
+    <string name="background_stop">Stop</string>
     <string name="feed_item_title">%1$s: %2$s</string>
     <string name="feed_more_title">%1$s: more alerts</string>
     <plurals name="feed_more">
@@ -180,7 +195,7 @@
     <string name="link_text_outside">“%1$s” sends you to an address that isn\'t on your list:\n\n%2$s</string>
     <string name="link_open">Open</string>
     <string name="link_blocked">This page tried to open something else by itself. Switchyard stopped it.</string>
-    <string name="blocked_page">Switchyard stopped this: a site can\'t send forms to another site on your list. Go back to return.</string>
+    <string name="blocked_page">Switchyard stopped this: a site can\'t send forms to another site on your list, or from the internet to a private network. Go back to return.</string>
 
     <!-- When the phone can't keep sites apart -->
     <string name="shared_storage_title">Your sites share their logins</string>
@@ -209,7 +224,7 @@
     <string name="download_refused">%1$s wasn\'t saved: the site refused it (error %2$d).</string>
     <string name="download_login">%1$s wasn\'t saved: the site wants you to log in first. Reload the page, log in, and try again.</string>
     <string name="download_got_page">%1$s wasn\'t saved: the site sent a web page instead of the file. You may have to log in again.</string>
-    <string name="download_other_site">%1$s wasn\'t saved: it is on another site in your list. Open that site and download it there.</string>
+    <string name="download_other_site">%1$s wasn\'t saved: it is on another site in your list, or on a private network that this site can\'t use. Open that address and download it there.</string>
     <string name="download_certificate">%1$s wasn\'t saved: the phone doesn\'t trust that site\'s security certificate.</string>
     <string name="download_storage">%1$s wasn\'t saved: the phone couldn\'t write it. Is there enough free space?</string>
     <string name="download_blob_failed">The file wasn\'t saved: the page didn\'t hand it over. Try again, or use a browser.</string>
