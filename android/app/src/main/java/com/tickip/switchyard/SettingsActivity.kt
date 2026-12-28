@@ -8,12 +8,11 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.widget.Button
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import java.io.ByteArrayOutputStream
 
-/** The site list as a file, saved pop-up logins, and "Check for updates". */
+/** The site list as a file, saved pop-up logins, and version information. */
 class SettingsActivity : Activity() {
     private companion object {
         const val REQUEST_EXPORT = 1
@@ -60,7 +59,7 @@ class SettingsActivity : Activity() {
         }
         setUpForget()
         setUpCrashReports()
-        setUpUpdateCheck()
+        setUpChannelSettings(prefs)
     }
 
     override fun onDestroy() {
@@ -310,59 +309,6 @@ class SettingsActivity : Activity() {
                 }
                 .setNegativeButton(R.string.cancel, null)
                 .show()
-        }
-    }
-
-    // ── updates ──────────────────────────────────────────────────────
-
-    private fun setUpUpdateCheck() {
-        val automatic = findViewById<Switch>(R.id.automatic_updates)
-        automatic.isChecked = prefs.automaticUpdateChecks
-        automatic.setOnCheckedChangeListener { _, enabled ->
-            prefs.automaticUpdateChecks = enabled
-        }
-        val check = findViewById<Button>(R.id.check_updates)
-        val status = findViewById<TextView>(R.id.update_status)
-        val updateNow = findViewById<Button>(R.id.update_now)
-
-        fun offer(name: String) {
-            status.text = getString(R.string.update_available, name)
-            status.visibility = View.VISIBLE
-            updateNow.visibility = View.VISIBLE
-        }
-
-        // Already known from an earlier check (even if its bar was dismissed).
-        val known = prefs.availableVersionName
-        if (known != null && prefs.availableVersionCode > BuildConfig.VERSION_CODE) offer(known)
-
-        updateNow.setOnClickListener {
-            UpdateInstall.requested = true
-            startActivity(
-                Intent(this, MainActivity::class.java)
-                    .setAction(MainActivity.ACTION_INSTALL_UPDATE)
-                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            )
-            finish()
-        }
-
-        // A manual check: no hourly limit, and a dismissed version comes back.
-        check.setOnClickListener {
-            check.isEnabled = false
-            updateNow.visibility = View.GONE
-            status.text = getString(R.string.update_checking)
-            status.visibility = View.VISIBLE
-            UpdateCheck.request(prefs, manual = true) { remote ->
-                if (isFinishing || isDestroyed) return@request
-                check.isEnabled = true
-                when {
-                    remote == null -> status.text = getString(R.string.update_check_failed)
-                    remote.versionCode > BuildConfig.VERSION_CODE -> {
-                        prefs.dismissedVersionCode = 0
-                        offer(remote.versionName)
-                    }
-                    else -> status.text = getString(R.string.update_up_to_date, BuildConfig.VERSION_NAME)
-                }
-            }
         }
     }
 }

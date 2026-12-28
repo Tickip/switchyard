@@ -238,7 +238,7 @@ object Downloads {
                     if (n < 0) break
                     try { out.write(buffer, 0, n) } catch (_: IOException) { throw Failure(R.string.download_storage) }
                     done += n
-                    val percent = UpdateInstall.percent(done, total)
+                    val percent = DownloadRules.percent(done, total)
                     if (percent != shown) {
                         shown = percent
                         main.post { job.percent = percent; if (job in line.all) report() }

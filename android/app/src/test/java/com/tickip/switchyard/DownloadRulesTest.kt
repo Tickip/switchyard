@@ -8,6 +8,26 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DownloadRulesTest {
+    @Test fun storeBuildRequiresConsentEvenAfterTapAndForUnrecognisedTypes() {
+        val gate = DownloadGate<String>(requireConfirmation = true)
+        gate.onTap(100L)
+        assertEquals(DownloadGate.Decision.ASK, gate.decide("file", installable = false, shown = true, now = 101L))
+        assertEquals("file", gate.next())
+        assertEquals(listOf("file"), gate.answer("file", true))
+        gate.onTap(200L)
+        assertEquals(DownloadGate.Decision.ASK, gate.decide("app", installable = true, shown = true, now = 201L))
+        assertEquals(listOf("app"), gate.answer("app", false))
+    }
+
+    @Test fun progressPercent() {
+        assertEquals(-1, DownloadRules.percent(10, -1))
+        assertEquals(-1, DownloadRules.percent(10, 0))
+        assertEquals(0, DownloadRules.percent(0, 200))
+        assertEquals(45, DownloadRules.percent(90, 200))
+        assertEquals(100, DownloadRules.percent(200, 200))
+        assertEquals(100, DownloadRules.percent(300, 200))
+    }
+
     private fun name(url: String, cd: String? = null, ext: String? = null) = DownloadRules.fileName(url, cd, ext)
 
     @Test fun namesFromTheSite() {

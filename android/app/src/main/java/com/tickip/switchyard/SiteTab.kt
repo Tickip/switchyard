@@ -107,7 +107,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     val popupLogins = LoginQueue<HttpAuthHandler>()
 
     /** Files waiting for the user's yes. */
-    val downloads = DownloadGate<FileOffer>()
+    val downloads = DownloadGate<FileOffer>(requireConfirmation = BuildConfig.STORE_BUILD)
 
     /** True unless the page has said it is at its very top where the finger went down. */
     var pageScrolled = true

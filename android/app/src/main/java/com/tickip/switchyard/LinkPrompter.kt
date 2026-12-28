@@ -40,7 +40,11 @@ class LinkPrompter(private val activity: Activity) {
         show(
             AlertDialog.Builder(activity)
                 .setTitle(if (file.installable) R.string.download_ask_app_title else R.string.download_ask_title)
-                .setMessage(if (file.installable) text + "\n\n" + activity.getString(R.string.download_ask_app_text) else text)
+                .setMessage(buildString {
+                    append(text)
+                    if (file.installable) append("\n\n").append(activity.getString(R.string.download_ask_app_text))
+                    if (BuildConfig.STORE_BUILD) append("\n\n").append(activity.getString(R.string.download_store_warning))
+                })
                 .setPositiveButton(R.string.download_yes) { _, _ -> answer(true) }
                 .setNegativeButton(R.string.cancel) { d, _ -> d.cancel() }
                 .setOnCancelListener { answer(false) },

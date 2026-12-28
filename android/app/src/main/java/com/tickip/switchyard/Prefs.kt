@@ -3,9 +3,9 @@ package com.tickip.switchyard
 import android.content.Context
 import java.util.UUID
 
-/** Everything the app remembers except logins: the site list, the last pages, the button's place and the update check. */
+/** Everything the app remembers except logins: the site list, the last pages, the button's place. */
 class Prefs(context: Context) {
-    private val sp = context.getSharedPreferences("switchyard", Context.MODE_PRIVATE)
+    internal val sp = context.getSharedPreferences("switchyard", Context.MODE_PRIVATE)
 
     // ── sites ────────────────────────────────────────────────────────
 
@@ -63,32 +63,6 @@ class Prefs(context: Context) {
     var buttonY: Float
         get() = sp.getFloat("button_y", 0.92f)
         set(value) = sp.edit().putFloat("button_y", value).apply()
-
-    // ── update check ─────────────────────────────────────────────────
-
-    /** Automatic checks may be disabled without disabling explicit checks or installs. */
-    var automaticUpdateChecks: Boolean
-        get() = sp.getBoolean("automatic_update_checks", true)
-        set(value) = sp.edit().putBoolean("automatic_update_checks", value).apply()
-
-    /** When the app last asked GitHub for a newer version (ms since epoch; 0 = never). */
-    var lastUpdateCheck: Long
-        get() = sp.getLong("update_checked_at", 0L)
-        set(value) = sp.edit().putLong("update_checked_at", value).apply()
-
-    /** The newest version seen on GitHub, kept so the bar can show between checks. */
-    var availableVersionCode: Int
-        get() = sp.getInt("update_code", 0)
-        set(value) = sp.edit().putInt("update_code", value).apply()
-
-    var availableVersionName: String?
-        get() = sp.getString("update_name", null)
-        set(value) = sp.edit().putString("update_name", value).apply()
-
-    /** The version whose bar was dismissed; it stays hidden until a newer one is posted. */
-    var dismissedVersionCode: Int
-        get() = sp.getInt("update_dismissed", 0)
-        set(value) = sp.edit().putInt("update_dismissed", value).apply()
 
     companion object {
         /** The origins of all sites in the list; read for every request a page makes, on any thread. */

@@ -96,7 +96,7 @@ no signing key, password or token is stored in it or its history.
 Switchyard keeps your site list and saved logins on the phone; it does not run
 an analytics service or upload that list. Network requests come from:
 
-- **Updates:** the app asks GitHub for release version information by default,
+- **Updates (GitHub build only):** the app asks GitHub for release version information by default,
   when opened or brought to the foreground. You can turn this off in
   Settings; checking and downloading an update manually still contacts GitHub
   and any HTTPS destinations to which it redirects (normally release-asset
@@ -416,6 +416,9 @@ existing copy just to retry an update.
 
 ### Updates
 
+These instructions are for the GitHub APK. A separate store build without the
+updater is being prepared; it is not available from F-Droid yet.
+
 By default, the app checks GitHub for a new version when you open it or
 return to it, at most once an hour. To stop automatic checks, turn off
 **Automatically check for updates** in **Settings**. A check already in
@@ -453,6 +456,11 @@ loopback fixtures only; don't run it on a device with saved sites.
 The version is set once, in `android/app/build.gradle.kts`. The app's rules
 (what a link does, how sites are kept apart, when an alert is due, which sites stay loaded, when a login is used, when a download starts, what a list
 file may contain, what a page may show as a notification) are plain Kotlin with tests that need no phone.
+
+The opt-in F-Droid preparation build uses `-Pfdroid=true assembleFdroidDebug`
+and omits the built-in updater. The normal GitHub build is unchanged. See
+[readiness and outstanding checks](docs/fdroid-readiness.md) before considering
+a store submission.
 
 ### Release signing
 

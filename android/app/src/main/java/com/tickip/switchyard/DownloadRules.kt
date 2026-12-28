@@ -7,6 +7,10 @@ import java.net.URLDecoder
 /* Names, checks and limits for downloads, as plain code without Android in it, so they can be tested on the JVM. */
 
 object DownloadRules {
+    /** Whole-number percent, or -1 when the total is unknown. */
+    fun percent(done: Long, total: Long): Int =
+        if (total <= 0) -1 else (done * 100 / total).coerceIn(0, 100).toInt()
+
     /**
      * Where a redirect leads. Null when that can't be read, or when the connection would go to
      * another host than the one [Address] sees, which is the one that gets checked.
@@ -91,7 +95,7 @@ class FileOffer(
  * good for one download shortly after it. Files that wait are asked about one at a time; a no
  * is for all of them, and for what follows until the page is tapped again. Main thread.
  */
-class DownloadGate<T> {
+class DownloadGate<T>(private val requireConfirmation: Boolean = false) {
     enum class Decision { START, ASK, BLOCK }
 
     private val waiting = ArrayDeque<T>()
@@ -121,7 +125,7 @@ class DownloadGate<T> {
         val tapped = shown && tapAt?.let { now - it <= TAP_MS } == true
         if (tapped) tapAt = null
         return when {
-            tapped && !installable -> Decision.START
+            tapped && !installable && !requireConfirmation -> Decision.START
             (refused && !tapped) || waiting.size >= MAX_WAITING -> Decision.BLOCK
             else -> Decision.ASK.also { waiting += file }
         }

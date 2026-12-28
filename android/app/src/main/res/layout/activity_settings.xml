@@ -99,48 +99,6 @@
             style="@style/PlainButton"
             android:text="@string/review_crash_report" />
 
-        <TextView
-            style="@style/Label"
-            android:text="@string/updates_label" />
-
-        <TextView
-            android:id="@+id/version"
-            style="@style/Hint" />
-
-        <Switch
-            android:id="@+id/automatic_updates"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:minHeight="48dp"
-            android:text="@string/automatic_updates"
-            android:textColor="@color/text"
-            android:textSize="16sp"
-            android:textStyle="bold" />
-
-        <TextView
-            style="@style/Hint"
-            android:text="@string/automatic_updates_hint" />
-
-        <Button
-            android:id="@+id/check_updates"
-            style="@style/PlainButton"
-            android:text="@string/check_updates" />
-
-        <TextView
-            android:id="@+id/update_status"
-            style="@style/Hint"
-            android:accessibilityLiveRegion="polite"
-            android:textColor="@color/text"
-            android:visibility="gone" />
-
-        <Button
-            android:id="@+id/update_now"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="@string/update_download"
-            android:textAllCaps="false"
-            android:visibility="gone" />
+        <include layout="@layout/channel_settings" />
     </LinearLayout>
 </ScrollView>

@@ -71,10 +71,6 @@ object UpdateInstall {
         else -> Verdict.OK
     }
 
-    /** Whole-number percent, or -1 when the total is unknown. */
-    fun percent(done: Long, total: Long): Int =
-        if (total <= 0) -1 else (done * 100 / total).coerceIn(0, 100).toInt()
-
     // ── download ─────────────────────────────────────────────────────
 
     private val main by lazy { Handler(Looper.getMainLooper()) }
@@ -158,7 +154,7 @@ object UpdateInstall {
                         out.write(buf, 0, n)
                         done += n
                         if (done > MAX_APK_BYTES) return Result.Failed(R.string.update_failed_download)
-                        val p = percent(done, total)
+                        val p = DownloadRules.percent(done, total)
                         if (p != shown) { shown = p; progress(p) }
                     }
                 }

@@ -43,12 +43,5 @@ class UpdateInstallTest {
         assertEquals(Verdict.WRONG_SIGNER, verdict(installedCerts = emptySet(), apkCerts = emptySet()))
     }
 
-    @Test fun progressPercent() {
-        assertEquals(-1, UpdateInstall.percent(10, -1))
-        assertEquals(-1, UpdateInstall.percent(10, 0))
-        assertEquals(0, UpdateInstall.percent(0, 200))
-        assertEquals(45, UpdateInstall.percent(90, 200))
-        assertEquals(100, UpdateInstall.percent(200, 200))
-        assertEquals(100, UpdateInstall.percent(300, 200))
-    }
+
 }

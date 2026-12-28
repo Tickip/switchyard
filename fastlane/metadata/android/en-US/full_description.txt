@@ -1,0 +1,5 @@
+Switchyard keeps the websites on your home network in one place: routers, servers, dashboards, cameras and more. Add your own addresses and switch between them with one tap.
+
+Give each site its own cookies and storage on supported WebView versions, optionally remember pop-up logins, and add shortcuts to your home screen. Download or upload files, refresh pages, enable site notifications and opt into background alerts for selected sites. Export your site list to a file and restore it on another phone (passwords and logins are not exported).
+
+Requires Android 10 or newer. Switchyard does not run an analytics service or upload your site list. Your selected web pages and Android WebView may make network requests. Features such as notifications and background monitoring are optional. This distribution has no built-in app updater; updates are managed by your package manager.

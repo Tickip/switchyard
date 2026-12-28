@@ -93,7 +93,10 @@ class SiteFlowsTest {
                 // the real user interface. Fresh CI AVD has no real site data.
                 instrumentation.runOnMainSync {
                     check(prefs.sites.isEmpty()) { "Run on a fresh emulator with no saved sites." }
-                    prefs.lastUpdateCheck = System.currentTimeMillis() // No GitHub update request.
+                    // Suppress automatic checks on the GitHub channel; the store build
+                    // contains no updater or updater preference implementation.
+                    context.getSharedPreferences("switchyard", android.content.Context.MODE_PRIVATE)
+                        .edit().putBoolean("automatic_update_checks", false).apply()
                     prefs.sites = listOf(first, second)
                     prefs.currentId = first.id
                 }

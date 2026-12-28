@@ -96,8 +96,5 @@
         layout="@layout/bar"
         android:visibility="gone" />
 
-    <include
-        android:id="@+id/update_bar"
-        layout="@layout/bar"
-        android:visibility="gone" />
+    <include layout="@layout/channel_banner" />
 </LinearLayout>

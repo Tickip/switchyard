@@ -34,8 +34,6 @@ import kotlin.math.hypot
 class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Listener {
 
     companion object {
-        const val ACTION_INSTALL_UPDATE = "com.tickip.switchyard.INSTALL_UPDATE"
-
         /** How many sites stay loaded, the one on screen included. */
         private const val MAX_LOADED = 4
         private const val REQUEST_FILES = 1
@@ -48,7 +46,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     private lateinit var links: LinkPrompter
     private lateinit var picker: SitePicker
     private lateinit var pageTools: PageTools
-    private lateinit var updater: Updater
+    private var updates: ChannelUpdates? = null
     private lateinit var downloadBar: Bar
 
     private lateinit var stage: View
@@ -105,7 +103,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         links = LinkPrompter(this)
         picker = SitePicker(this, prefs, this)
         pageTools = PageTools(this, current = { shown }, openOutside = ::openOutside)
-        updater = Updater(this, prefs, Bar(findViewById(R.id.update_bar)))
+        updates = ChannelUpdates(this, prefs)
         downloadBar = Bar(findViewById(R.id.download_bar))
         stage = findViewById(R.id.stage)
         swipe = findViewById(R.id.swipe)
@@ -125,7 +123,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         }
 
         val rebuilt = savedInstanceState != null
-        updater.onCreate(rebuilt)
+        updates?.onCreate(rebuilt)
         Downloads.listener = this
         Background.listener = settler
         WebNotes.onSwiped = { site, key -> tabs[site]?.noteSwiped(key) }
@@ -171,10 +169,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
                     links.hide()
                 }
             }
-            ACTION_INSTALL_UPDATE -> if (UpdateInstall.requested) {
-                UpdateInstall.requested = false
-                updater.start()
-            }
+            else -> updates?.takeIntent(intent)
         }
     }
 
@@ -189,7 +184,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         catchUp()
         tapped?.let { (site, key) -> tabs[site]?.noteTapped(key) }
         tapped = null
-        updater.onResume()
+        updates?.onResume()
         tellAboutSharedStorage()
         tellAboutPrinterLogin()
         tellAboutFeed()
@@ -212,7 +207,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     private class Rebuilt(val pages: SavedPages<Bundle>, val background: List<String>)
 
     override fun onDestroy() {
-        updater.onDestroy()
+        updates?.onDestroy()
         if (Downloads.listener === this) Downloads.listener = null
         if (Background.listener === settler) {
             Background.listener = null

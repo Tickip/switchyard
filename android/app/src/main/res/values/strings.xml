@@ -268,6 +268,7 @@
     <string name="download_ask_title">Download this file?</string>
     <string name="download_ask_app_title">Download an app?</string>
     <string name="download_ask_text">“%1$s” wants to save a file on this phone:\n\n%2$s\n\nSize: %3$s\nFrom: %4$s</string>
+    <string name="download_store_warning">F-Droid has not checked files from websites. Only save files you asked for and trust; do not install or run untrusted software.</string>
     <string name="download_ask_app_text">Careful: this file can install an app. Only download it if you asked for it and trust where it comes from.</string>
     <string name="download_size_unknown">not known</string>
     <string name="download_yes">Download</string>
@@ -356,23 +357,4 @@
     <string name="crash_report_delete">Delete report</string>
     <string name="crash_report_delete_failed">Couldn\'t delete the local report.</string>
     <string name="crash_report_no_receiver">No app could open sharing.</string>
-
-    <!-- Updates -->
-    <string name="updates_label">Updates</string>
-    <string name="automatic_updates">Automatically check for updates</string>
-    <string name="automatic_updates_hint">On by default, checks GitHub when you open or return to the app, at most once an hour. Turn off to check only when you choose Check for updates.</string>
-    <string name="check_updates">Check for updates</string>
-    <string name="update_available">New version %1$s available</string>
-    <string name="update_download">Update</string>
-    <string name="update_checking">Checking…</string>
-    <string name="update_up_to_date">You\'re up to date (%1$s)</string>
-    <string name="update_check_failed">Couldn\'t check. Try again later.</string>
-    <string name="update_downloading">Downloading the update…</string>
-    <string name="update_downloading_percent">Downloading the update… %1$d%%</string>
-    <string name="update_failed_download">Download failed. Try again later.</string>
-    <string name="update_failed_unreadable">The download isn\'t a readable app, so it was deleted</string>
-    <string name="update_failed_signer">The download isn\'t signed like this app, so it was deleted</string>
-    <string name="update_failed_not_newer">The download isn\'t newer than this version, so it was deleted</string>
-    <string name="update_allow_installs">Allow Switchyard to install apps, then come back to update</string>
-    <string name="update_no_installer">Android\'s installer couldn\'t be opened</string>
 </resources>
