@@ -142,7 +142,9 @@ class EditSiteActivity : Activity() {
             httpAccepted = old?.httpAccepted == true,
             identifyApp = identifyApp.isChecked && (old == null || Address.sameOrigin(old.url, url)),
         )
-        SiteChanges.listChanged(this, prefs, SiteList.put(sites, site))
+        val proposed = SiteList.put(sites, site)
+        SiteFile.changeLimit(sites, proposed)?.let { return say(getString(it.messageRes())) }
+        SiteChanges.listChanged(this, prefs, proposed)
         identifyApp.isChecked = site.identifyApp
         if (old == null) prefs.currentId = site.id
         // The note on this screen said it already.

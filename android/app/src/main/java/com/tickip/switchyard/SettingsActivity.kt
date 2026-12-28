@@ -68,21 +68,35 @@ class SettingsActivity : Activity() {
     }.apply { isDaemon = true }.start()
 
     private fun exportTo(uri: Uri) {
-        val text = SiteFile.export(prefs.sites)
+        val sites = prefs.sites
         val resolver = applicationContext.contentResolver
-        inBackground({ resolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) } }) {
-            toast(if (it.isSuccess) R.string.export_done else R.string.export_failed)
+        inBackground({
+            val text = SiteFile.export(sites)
+            resolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+            SiteFile.size(sites, text)
+        }) { result ->
+            val size = result.getOrNull() ?: return@inBackground toast(R.string.export_failed)
+            when {
+                size.recoveryLimit != null -> AlertDialog.Builder(this)
+                    .setTitle(R.string.export_done)
+                    .setMessage(R.string.export_above_recovery)
+                    .setPositiveButton(R.string.ok, null).show()
+                size.limit != null -> toast(R.string.export_recovery)
+                else -> toast(R.string.export_done)
+            }
         }
     }
 
     private fun importFrom(uri: Uri) {
         val resolver = applicationContext.contentResolver
-        inBackground({ resolver.openInputStream(uri)!!.use { readLimited(it) } }) { read ->
-            val text = read.getOrElse { return@inBackground importRefused(R.string.import_unreadable) }
-                ?: return@inBackground importRefused(R.string.import_not_a_list)
-            when (val parsed = SiteFile.import(text, Prefs::newId)) {
+        inBackground({
+            val text = resolver.openInputStream(uri)!!.use { readLimited(it) }
+            if (text == null) SiteFile.Parsed.TooLarge else SiteFile.import(text, Prefs::newId)
+        }) { result ->
+            when (val parsed = result.getOrElse { return@inBackground importRefused(R.string.import_unreadable) }) {
                 SiteFile.Parsed.NotAList -> importRefused(R.string.import_not_a_list)
                 SiteFile.Parsed.TooNew -> importRefused(R.string.import_too_new)
+                SiteFile.Parsed.TooLarge -> importRefused(R.string.import_too_large)
                 is SiteFile.Parsed.Ok ->
                     if (parsed.sites.isEmpty()) importRefused(R.string.import_no_sites) else confirmImport(parsed)
             }
@@ -97,7 +111,7 @@ class SettingsActivity : Activity() {
             val n = input.read(buffer)
             if (n < 0) return String(out.toByteArray(), Charsets.UTF_8)
             out.write(buffer, 0, n)
-            if (out.size() > SiteFile.MAX_BYTES) return null
+            if (out.size() > SiteFile.MAX_RECOVERY_BYTES) return null
         }
     }
 
@@ -107,26 +121,45 @@ class SettingsActivity : Activity() {
 
     /** Says exactly what either choice does; nothing changes before one is tapped. */
     private fun confirmImport(parsed: SiteFile.Parsed.Ok) {
-        val plan = ImportPlan(prefs.sites, parsed.sites)
+        val before = prefs.sites
+        val plan = ImportPlan(before, parsed.sites)
+        val replacement = plan.replace()
+        val added = plan.add()
+        val recovery = SiteFile.size(replacement).limit != null
+        val addLimit = SiteFile.changeLimit(before, added)
+        val canAdd = !recovery && plan.newCount > 0 && addLimit == null
         val message = buildString {
             append(getString(R.string.import_counts, plan.newCount, plan.sameCount))
             if (parsed.skipped > 0) append("\n").append(getString(R.string.import_skipped, parsed.skipped))
             append("\n\n")
-            append(getString(if (plan.newCount > 0) R.string.import_add_explained else R.string.import_nothing_to_add))
+            append(when {
+                recovery -> getString(R.string.import_recovery_explained)
+                plan.newCount == 0 -> getString(R.string.import_nothing_to_add)
+                addLimit != null -> getString(R.string.import_add_over_limit, getString(addLimit.messageRes()))
+                else -> getString(R.string.import_add_explained)
+            })
             append("\n\n")
             append(
-                if (plan.removed.isEmpty()) getString(R.string.import_replace_explained)
-                else getString(R.string.import_replace_removes, plan.removed.joinToString(", ") { it.name }),
+                when {
+                    plan.removed.isEmpty() -> getString(R.string.import_replace_explained)
+                    plan.removed.size <= 10 -> getString(R.string.import_replace_removes, plan.removed.joinToString(", ") { it.name })
+                    else -> getString(R.string.import_replace_removes_many, plan.removed.size, plan.removed.take(10).joinToString(", ") { it.name })
+                },
             )
         }
         val dialog = AlertDialog.Builder(this).setTitle(R.string.import_title).setMessage(message)
-            .setNegativeButton(R.string.import_replace) { _, _ -> applyImport(plan.replace()) }
+            .setNegativeButton(if (recovery) R.string.import_recover else R.string.import_replace) { _, _ -> applyImport(replacement, recovery) }
             .setNeutralButton(R.string.cancel, null)
-        if (plan.newCount > 0) dialog.setPositiveButton(R.string.import_add) { _, _ -> applyImport(plan.add()) }
+        if (canAdd) dialog.setPositiveButton(R.string.import_add) { _, _ -> applyImport(added) }
         dialog.show()
     }
 
-    private fun applyImport(sites: List<Site>) {
+    private fun applyImport(sites: List<Site>, recovery: Boolean = false) {
+        if (recovery) {
+            if (SiteFile.size(sites).recoveryLimit != null) return importRefused(R.string.import_too_large)
+        } else {
+            SiteFile.changeLimit(prefs.sites, sites)?.let { return importRefused(it.messageRes()) }
+        }
         SiteChanges.listChanged(this, prefs, sites)
         if (sites.any { it.hasAlerts }) Alerts.askPermission(this, REQUEST_NOTIFICATIONS)
         toast(R.string.import_done)

@@ -12,6 +12,35 @@ import org.json.JSONObject
 object SiteFile {
     const val MAX_BYTES = 256 * 1024
     const val MAX_SITES = 200
+    // Existing versions allowed larger lists. Recover those explicitly, with hard input
+    // bounds so an arbitrary imported document cannot grow without limit.
+    const val MAX_RECOVERY_BYTES = 4 * 1024 * 1024
+    const val MAX_RECOVERY_SITES = 2_000
+
+    enum class Limit { COUNT, BYTES }
+
+    data class Size(val count: Int, val bytes: Int) {
+        val limit: Limit? get() = when {
+            count > MAX_SITES -> Limit.COUNT
+            bytes > MAX_BYTES -> Limit.BYTES
+            else -> null
+        }
+        val recoveryLimit: Limit? get() = when {
+            count > MAX_RECOVERY_SITES -> Limit.COUNT
+            bytes > MAX_RECOVERY_BYTES -> Limit.BYTES
+            else -> null
+        }
+    }
+
+    fun size(sites: List<Site>, exported: String = export(sites)): Size =
+        Size(sites.size, exported.toByteArray(Charsets.UTF_8).size)
+
+    /** Never make an existing over-limit dimension worse; edits, reorders and reductions remain possible. */
+    fun changeLimit(before: List<Site>, after: List<Site>): Limit? {
+        if (after.size > MAX_SITES && after.size > before.size) return Limit.COUNT
+        val bytes = size(after).bytes
+        return if (bytes > MAX_BYTES && bytes > size(before).bytes) Limit.BYTES else null
+    }
     private const val FORMAT = 1
 
     /** Some editors put this invisible mark in front of a saved file. */
@@ -22,6 +51,7 @@ object SiteFile {
         data class Ok(val sites: List<Site>, val skipped: Int) : Parsed()
         object NotAList : Parsed()
         object TooNew : Parsed()
+        object TooLarge : Parsed()
     }
 
     // ── the phone's own copy ─────────────────────────────────────────
@@ -57,15 +87,25 @@ object SiteFile {
 
     /** Checks an exported file. Only http and https addresses get through; ids are always made fresh. */
     fun import(text: String, newId: () -> String): Parsed {
-        val root = try { JSONObject(if (text.startsWith(BYTE_ORDER_MARK)) text.drop(1) else text) } catch (_: JSONException) { return Parsed.NotAList }
+        if (text.toByteArray(Charsets.UTF_8).size > MAX_RECOVERY_BYTES) return Parsed.TooLarge
+        val root = try {
+            JSONObject(if (text.startsWith(BYTE_ORDER_MARK)) text.drop(1) else text)
+        } catch (_: JSONException) {
+            return Parsed.NotAList
+        } catch (_: StackOverflowError) {
+            return Parsed.NotAList // A small but deeply nested file is not a site list.
+        }
         val format = (root.opt("format") as? Number)?.toInt()
         val array = root.opt("sites") as? JSONArray
         if (root.opt("app") != "switchyard" || format == null || format < 1) return Parsed.NotAList
         if (format > FORMAT) return Parsed.TooNew
-        if (array == null || array.length() > MAX_SITES) return Parsed.NotAList
+        if (array == null) return Parsed.NotAList
+        if (array.length() > MAX_RECOVERY_SITES) return Parsed.TooLarge
         val sites = (0 until array.length())
             .mapNotNull { i -> (array.opt(i) as? JSONObject)?.let { read(it, newId()) } }
             .distinctBy { it.url }
+        // Normalization and pretty-printing can make a short input file larger when exported.
+        if (size(sites).recoveryLimit != null) return Parsed.TooLarge
         return Parsed.Ok(sites, array.length() - sites.size)
     }
 

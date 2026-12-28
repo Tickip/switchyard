@@ -51,6 +51,12 @@ no signing key, password or token is stored in it or its history.
   the new one. The file contains your site addresses; keep it somewhere you
   trust. Log in to your sites again and re-enter any alert keys on the new phone.
   Files you saved to Downloads are separate and can be moved by Android.
+  New lists are limited to 200 sites and 256 KiB of exported UTF-8 JSON. Existing larger
+  lists can still be edited without making either over-limit dimension larger, reduced,
+  or exported in full. Older exports up to 2,000 sites and 4 MiB can be recovered with
+  an explicit **Recover and replace** confirmation rather than merged into a list.
+  If an export exceeds those recovery limits, keep the full saved JSON and prepare a
+  smaller copy before importing it; the app never silently cuts the existing list short.
 - Follows the phone's light or dark mode.
 
 Everything you enter stays on the phone. By itself the app
