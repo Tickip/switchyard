@@ -15,6 +15,14 @@
 - Prepared version-specific release archives with verified compatibility updates, a keyless offline preflight, and synthetic failure/concurrent-writer tests; no real publication was performed (#35).
 - Added read-only GitHub checks and a local-server Android WebView smoke fixture (#33). Hosted CI setup was repaired after its first attempt failed to locate the SDK; device smoke status remains to be verified.
 
+- Kept loaded WebViews, current documents and native feature owners through live theme/text/locale changes; native controls rebind and transient prompts are dismissed ([#20](../../issues/20)).
+- Added Spanish resources for both distributions, Android app-language selection, display-only bidirectional text isolation and translation checks; fluent review and physical RTL/pseudolocale UI checks remain ([#39](../../issues/39)).
+- Added held-link actions and scoped native raster-picture save/share, with explicit browser confirmation, same-origin image restrictions and cancellation before publication; linked/inline/cross-origin images remain unsupported by this menu ([#7](../../issues/7)).
+- Added private local letter, colour and PNG/JPEG icon choices, bounded picker processing and best-effort durable-list-aware cleanup. Site favicon fetching remains deferred; custom letters/pictures are not exported ([#10](../../issues/10)).
+- Added bounded same-document, same-origin blob/data file capture, cleaned suggested names when supplied by WebView, exact byte decoding and saved-site browser fallback; revoked or CSP-blocked files cannot be recovered by the app ([#18](../../issues/18)).
+- Pinned the verified Gradle wrapper distribution checksum and documented dependency upgrade/verification and both distribution runtime audits. Full independently verified dependency metadata and upgrades remain pending ([#34](../../issues/34)).
+- Shortened the README into a quick start, with detailed usage/security and release guides ([#38](../../issues/38)); documented trusted HTTPS CA setup and limitations, leaving client-certificate authentication unimplemented ([#19](../../issues/19)).
+
 Validation status: device/emulator and physical backup/transfer checks remain outstanding; the repository's private vulnerability-reporting setting is separate from the committed #37 documentation. No APK has been released or signed.
 
 Future releases use dated sections (for example, `## 0.4.3 - YYYY-MM-DD`); the release tool reads the matching section as release notes. Existing historical releases are not reconstructed.

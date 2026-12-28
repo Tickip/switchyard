@@ -524,6 +524,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
             val url = uri.toString()
             // Frames inside the page load what they like, but don't open apps.
             if (!request.isForMainFrame) return Address.parse(url) == null && uri.scheme !in setOf("about", "data", "blob")
+            contextEpoch.invalidate()
             invalidatePageExport()
             fullscreenActivation.clear()
             if (request.hasGesture()) freshNavigation.cancel()
@@ -553,6 +554,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
             ports.onRequest(url, newPage = request.isForMainFrame)
             if (request.isForMainFrame) activity.runOnUiThread {
                 if (!closed) {
+                    contextEpoch.invalidate()
                     invalidatePageExport()
                     asking(url)
                 }

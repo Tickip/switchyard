@@ -364,7 +364,9 @@
     <string name="download_certificate">No se guardó %1$s: el teléfono no confía en el certificado de seguridad de ese sitio.</string>
     <string name="download_storage">No se guardó %1$s: el teléfono no pudo escribirlo. ¿Hay suficiente espacio libre?</string>
     <string name="download_blob_failed">No se guardó el archivo: la página no lo entregó. Inténtalo de nuevo o usa un navegador.</string>
-    <string name="download_blob_big">No se guardó el archivo: los archivos creados dentro de una página están limitados a 20 MB. Usa un navegador para este archivo.</string>
+    <string name="download_blob_changed">No se guardó el archivo: su página original ya no está disponible. Vuelve a exportarlo o abre el sitio guardado en un navegador.</string>
+    <string name="download_blob_busy">Hay otra exportación generada por una página en espera. Termínala o cancélala y vuelve a exportar, o usa un navegador.</string>
+    <string name="download_blob_big">No se guardó el archivo: los archivos creados dentro de una página están limitados a 20 MiB. Usa un navegador para este archivo.</string>
     <string name="download_unknown">No se guardó el archivo: Switchyard no puede descargar desde ese tipo de dirección.</string>
     <string name="settings_title">Ajustes</string>
     <string name="list_label">Tu lista de sitios</string>

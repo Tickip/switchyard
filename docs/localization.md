@@ -106,7 +106,8 @@ narrow phone width, large font, and with TalkBack/keyboard controls, check:
 - Use a synthetic address such as https://example.com:8443/portal?q=abc%20def#section
   inside a sentence and on its own. Verify the address is in logical order in
   add/share/link/certificate/HTTP/login/clear-data/browser/download prompts,
-  and the held-link/picture confirmation,
+  the held-link/picture confirmation, and the saved-site browser fallback
+  for failed generated exports,
   site rows and the sanitized preview. Test an RTL site name and filename, then
   check the adjacent punctuation and URL remain distinguishable. Confirm that
   copying or opening the Page Tools URL, saving/editing, and exporting a list

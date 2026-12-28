@@ -3,6 +3,7 @@ package com.tickip.switchyard
 import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
