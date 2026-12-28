@@ -25,6 +25,7 @@ class SettingsActivity : Activity() {
     // Hold exactly the reviewed copy in memory while the document picker is open.
     // If Android recreates this Activity, never regenerate it or fall back to a full backup.
     private var pendingShare: SiteFile.SanitizedShare? = null
+    private var positionDialog: AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,8 +51,19 @@ class SettingsActivity : Activity() {
             pickFile(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), REQUEST_IMPORT)
         }
         if (!Profiles.supported) findViewById<View>(R.id.shared_storage).visibility = View.VISIBLE
+        findViewById<Button>(R.id.move_switch_button).setOnClickListener {
+            if (positionDialog?.isShowing != true) {
+                positionDialog = ButtonPositionDialog.show(this, prefs)
+                positionDialog?.setOnDismissListener { positionDialog = null }
+            }
+        }
         setUpForget()
         setUpUpdateCheck()
+    }
+
+    override fun onDestroy() {
+        positionDialog?.dismiss()
+        super.onDestroy()
     }
 
     private fun toast(textRes: Int) = Toast.makeText(this, textRes, Toast.LENGTH_LONG).show()

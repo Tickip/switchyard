@@ -6,7 +6,7 @@
     android:background="@color/bg"
     android:clickable="true"
     android:fillViewport="true"
-    android:focusable="true">
+    android:focusable="false">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -20,6 +20,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:gravity="center"
+            android:accessibilityHeading="true"
             android:textColor="@color/text"
             android:textSize="20sp"
             android:textStyle="bold" />
@@ -30,6 +31,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:layout_marginBottom="24dp"
+            android:accessibilityLiveRegion="polite"
             android:gravity="center"
             android:textColor="@color/text_dim"
             android:textSize="15sp" />

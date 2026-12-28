@@ -22,6 +22,7 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 
@@ -33,7 +34,7 @@ class PageTools(
 ) {
     private data class Page(val tab: SiteTab, val address: PageAddress, val generation: Long)
 
-    private val toolbar = activity.findViewById<View>(R.id.page_toolbar)
+    private val toolbar = activity.findViewById<LinearLayout>(R.id.page_toolbar)
     private val name = activity.findViewById<TextView>(R.id.page_site_name)
     private val menuButton = activity.findViewById<View>(R.id.page_menu)
     private val panel = activity.findViewById<View>(R.id.find_panel)
@@ -52,6 +53,12 @@ class PageTools(
     val isMenuUp: Boolean get() = menu?.isShowing == true
 
     init {
+        // At large text sizes the site name and menu should not fight for a narrow row.
+        if (activity.resources.configuration.fontScale >= 1.5f) {
+            toolbar.orientation = LinearLayout.VERTICAL
+            name.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            menuButton.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
         menuButton.setOnClickListener { showMenu() }
         panel.findViewById<View>(R.id.find_close).setOnClickListener { closeFind() }
         previous.setOnClickListener { moveMatch(false) }

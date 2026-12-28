@@ -13,6 +13,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.ValueCallback
 import android.webkit.WebViewClient
 import android.widget.Button
@@ -79,6 +80,10 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     private var revive = emptyList<String>()
     private val settler = { settle() }
     private var appNotice: AlertDialog? = null
+    private var positionDialog: AlertDialog? = null
+    private var noticeKey: Pair<String, String>? = null
+    private var pageFocusMode = ViewGroup.FOCUS_BEFORE_DESCENDANTS
+    private var pageAccessibilityMode = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var onScreen = false
 
@@ -129,6 +134,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        positionDialog?.dismiss()
         pageTools.dismiss()
         takeIntent(intent)
     }
@@ -160,6 +166,9 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     override fun onResume() {
         super.onResume()
         onScreen = true
+        // Settings may have moved the button while this activity was paused.
+        buttonAt = null
+        if (stage.width > 0 && stage.height > 0) placeButton()
         Background.allowAgain()
         reviveBackground()
         catchUp()
@@ -201,6 +210,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         prompter.hide()
         pageTools.dismiss()
         appNotice?.dismiss()
+        positionDialog?.dismiss()
         fileCallback?.onReceiveValue(null)
         fileCallback = null
         shown = null
@@ -348,7 +358,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
                 getString(R.string.no_sites_title), getString(R.string.no_sites_text),
                 R.string.add_site to { edit(null) }, R.string.settings_title to { settings() },
             )
-            problem == null -> notice.visibility = View.GONE
+            problem == null -> hideNotice()
             else -> showProblem(tab, problem)
         }
     }
@@ -392,8 +402,13 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     /** A full-screen message with up to four buttons, the first one being the likely choice. */
     private fun showNotice(title: String, text: String, vararg choices: Pair<Int, () -> Any?>) {
-        notice.findViewById<TextView>(R.id.notice_title).text = title
-        notice.findViewById<TextView>(R.id.notice_text).text = text
+        val changed = noticeKey != (title to text)
+        if (changed) {
+            noticeKey = title to text
+            notice.findViewById<TextView>(R.id.notice_title).text = title
+            notice.findViewById<TextView>(R.id.notice_text).text = text
+            notice.accessibilityPaneTitle = title
+        }
         val buttons = listOf(R.id.notice_1, R.id.notice_2, R.id.notice_3, R.id.notice_4).map { notice.findViewById<Button>(it) }
         buttons.forEachIndexed { i, button ->
             val choice = choices.getOrNull(i)
@@ -403,7 +418,28 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
                 button.setOnClickListener { choice.second() }
             }
         }
+        // A message replaces the WebView visually. Also remove its entire subtree from
+        // TalkBack and keyboard traversal without unloading it or disturbing page history.
+        val pageHadFocus = swipe.hasFocus()
+        if (notice.visibility != View.VISIBLE) {
+            pageFocusMode = swipe.descendantFocusability
+            pageAccessibilityMode = swipe.importantForAccessibility
+        }
+        swipe.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        swipe.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         notice.visibility = View.VISIBLE
+        if (changed && (pageHadFocus || !notice.hasFocus())) buttons.firstOrNull { it.visibility == View.VISIBLE }?.requestFocus()
+    }
+
+    private fun hideNotice() {
+        if (notice.visibility != View.VISIBLE) return
+        val messageHadFocus = notice.hasFocus()
+        notice.visibility = View.GONE
+        notice.accessibilityPaneTitle = null
+        noticeKey = null
+        swipe.importantForAccessibility = pageAccessibilityMode
+        swipe.descendantFocusability = pageFocusMode
+        if (messageHadFocus) shown?.web?.requestFocus()
     }
 
     private fun reason(problem: Problem.Unreachable): String = when (problem.code) {
@@ -463,7 +499,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         } // else onResume opens it.
     }
 
-    override fun canAsk(tab: SiteTab) = onScreen && shown === tab && !links.isUp && !prompter.isUp && !picker.isUp && !pageTools.isMenuUp && appNotice?.isShowing != true
+    override fun canAsk(tab: SiteTab) = onScreen && shown === tab && !links.isUp && !prompter.isUp && !picker.isUp && !pageTools.isMenuUp && positionDialog?.isShowing != true && appNotice?.isShowing != true
 
     override fun askToOpen(tab: SiteTab, siteId: String?, uri: Uri) {
         val url = uri.toString()
@@ -541,7 +577,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     }
 
     override fun askLogin(tab: SiteTab) {
-        if (shown === tab && !links.isUp && !pageTools.isMenuUp) prompter.showNext(tab)
+        if (shown === tab && !links.isUp && !pageTools.isMenuUp && positionDialog?.isShowing != true) prompter.showNext(tab)
     }
 
     override fun askDownload(tab: SiteTab) {
@@ -649,6 +685,20 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     @SuppressLint("ClickableViewAccessibility") // A tap ends in performClick, which TalkBack uses too.
     private fun setUpSwitchButton() {
         switchButton.setOnClickListener { pageTools.dismiss(); picker.show() }
+        // TalkBack exposes a separate named action while the ordinary click still opens Sites.
+        switchButton.accessibilityDelegate = object : View.AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.addAction(AccessibilityNodeInfo.AccessibilityAction(
+                    R.id.action_move_switch_button, getString(R.string.move_switch_button),
+                ))
+            }
+
+            override fun performAccessibilityAction(host: View, action: Int, args: Bundle?): Boolean {
+                if (action != R.id.action_move_switch_button) return super.performAccessibilityAction(host, action, args)
+                return showButtonPosition()
+            }
+        }
         stage.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
             if (r - l != oldR - oldL || b - t != oldB - oldT) placeButton()
         }
@@ -692,7 +742,19 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         }
     }
 
-    /** Where the button is, as shares of the screen; read from storage once. */
+    private fun showButtonPosition(): Boolean {
+        if (isFinishing || isDestroyed || positionDialog?.isShowing == true || picker.isUp ||
+            links.isUp || prompter.isUp || appNotice?.isShowing == true) return false
+        pageTools.dismiss()
+        positionDialog = ButtonPositionDialog.show(this, prefs) {
+            buttonAt = null
+            placeButton()
+        }
+        positionDialog?.setOnDismissListener { positionDialog = null }
+        return true
+    }
+
+    /** Where the button is, as shares of the screen; refreshed after Settings. */
     private var buttonAt: Pair<Float, Float>? = null
 
     private fun savePlace() {

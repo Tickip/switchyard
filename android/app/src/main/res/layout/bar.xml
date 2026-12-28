@@ -34,6 +34,7 @@
         android:layout_width="48dp"
         android:layout_height="48dp"
         android:minWidth="48dp"
+        android:padding="0dp"
         android:contentDescription="@string/close"
         android:text="@string/close_mark"
         android:textColor="@color/on_accent"

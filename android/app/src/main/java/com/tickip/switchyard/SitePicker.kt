@@ -35,6 +35,10 @@ class SitePicker(private val activity: Activity, private val prefs: Prefs, priva
             .setNeutralButton(R.string.settings_title) { _, _ -> actions.settings() }
         if (!adapter.isEmpty) builder.setNegativeButton(R.string.reload_page) { _, _ -> actions.reloadPage() }
         dialog = builder.show()
+        dialog?.listView?.apply {
+            itemsCanFocus = true
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        }
     }
 
     fun hide() {
@@ -61,8 +65,16 @@ class SitePicker(private val activity: Activity, private val prefs: Prefs, priva
                 text = site.name
                 typeface = if (current) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             }
-            view.findViewById<TextView>(R.id.address).text =
-                Address.display(site.url).let { if (current) activity.getString(R.string.open_now, it) else it }
+            val address = Address.display(site.url)
+            view.findViewById<TextView>(R.id.address).text = address
+            view.findViewById<View>(R.id.current_site).visibility = if (current) View.VISIBLE else View.GONE
+            view.findViewById<View>(R.id.site_details).apply {
+                contentDescription = activity.getString(
+                    if (current) R.string.site_row_current_label else R.string.site_row_label,
+                    site.name, address,
+                )
+                setOnClickListener { hide(); actions.pick(site) }
+            }
             view.findViewById<View>(R.id.more).apply {
                 contentDescription = activity.getString(R.string.more_for, site.name)
                 setOnClickListener { menu(it, site, position) }

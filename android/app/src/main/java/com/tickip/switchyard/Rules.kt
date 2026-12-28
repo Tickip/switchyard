@@ -187,6 +187,14 @@ class PortsSeen {
 
 /** Where the floating button sits, kept as a share (0 to 1) of the free room so it survives turning the phone. */
 object ButtonPlace {
+    /** Presets for non-drag input. Order is top, middle and bottom, left to right. */
+    val presets: List<Pair<Float, Float>> = listOf(0f, 0.5f, 1f).flatMap { y ->
+        listOf(0f, 0.5f, 1f).map { x -> x to y }
+    }
+
+    /** A freehand location is not presented as a selected preset. */
+    fun presetIndex(x: Float, y: Float): Int = presets.indexOf(x to y)
+
     /** Pixels from the edge for a [share] of the [room] (screen size minus button size). */
     fun toPixels(share: Float, room: Int, margin: Int): Float {
         val free = room - 2 * margin

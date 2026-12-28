@@ -9,6 +9,21 @@
 
     <!-- The list of sites -->
     <string name="switch_site">Switch site</string>
+    <string name="button_position_label">Switch button position</string>
+    <string name="move_switch_button">Move switch button</string>
+    <string name="button_top_left">Top left</string>
+    <string name="button_top_center">Top center</string>
+    <string name="button_top_right">Top right</string>
+    <string name="button_middle_left">Middle left</string>
+    <string name="button_center">Center</string>
+    <string name="button_middle_right">Middle right</string>
+    <string name="button_bottom_left">Bottom left</string>
+    <string name="button_bottom_center">Bottom center</string>
+    <string name="button_bottom_right">Bottom right</string>
+    <string name="page_loading">Loading page</string>
+    <string name="current_site_label">Current site</string>
+    <string name="site_row_label">%1$s, %2$s</string>
+    <string name="site_row_current_label">%1$s, current site, %2$s</string>
     <string name="sites_title">Sites</string>
     <string name="open_now">Open now · %1$s</string>
     <string name="more_for">More for %1$s</string>

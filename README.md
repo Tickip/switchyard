@@ -12,7 +12,9 @@ no signing key, password or token is stored in it or its history.
 - **Your own list of sites.** Add a name and an address; edit, delete and
   reorder them. No sites are built in. The app opens on the last one you used.
 - **One tap to swap.** A small round button opens the list. Drag it wherever
-  it is out of the way; it stays there.
+  it is out of the way; it stays there. If dragging is inconvenient, use the
+  screen reader's Move switch button action, or choose a position in Settings.
+  The site list identifies the current site in text.
 - **Sites stay where you left them.** The four you used last stay loaded. An
   older one is loaded again at the page you left.
 - **Logins.** Website logins are kept as in a browser. For sites that ask with

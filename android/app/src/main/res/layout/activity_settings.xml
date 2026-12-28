@@ -37,6 +37,15 @@
 
         <TextView
             style="@style/Label"
+            android:text="@string/button_position_label" />
+
+        <Button
+            android:id="@+id/move_switch_button"
+            style="@style/PlainButton"
+            android:text="@string/move_switch_button" />
+
+        <TextView
+            style="@style/Label"
             android:text="@string/list_label" />
 
         <TextView

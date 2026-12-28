@@ -95,6 +95,22 @@ class RulesTest {
 
     // ── the round button ─────────────────────────────────────────────
 
+    @Test fun buttonPresetsAreReachableWithoutDragging() {
+        val positions = ButtonPlace.presets
+        assertEquals(9, positions.size)
+        assertEquals(9, positions.toSet().size)
+        assertEquals(0f to 0f, positions.first())
+        assertEquals(0.5f to 0.5f, positions[4])
+        assertEquals(1f to 1f, positions.last())
+        positions.forEachIndexed { n, (x, y) ->
+            assertEquals(n, ButtonPlace.presetIndex(x, y))
+            assertTrue(ButtonPlace.toPixels(x, 200, 8) in 8f..192f)
+            assertTrue(ButtonPlace.toPixels(y, 10, 8) in 0f..10f)
+        }
+        assertEquals(-1, ButtonPlace.presetIndex(0.75f, 0.2f))
+        assertEquals(-1, ButtonPlace.presetIndex(Float.NaN, 0f))
+    }
+
     @Test fun buttonStaysOnScreen() {
         assertEquals(8f, ButtonPlace.toPixels(0f, 1000, 8), 0.01f)
         assertEquals(992f, ButtonPlace.toPixels(1f, 1000, 8), 0.01f)
