@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Switchyard</string>
+    <string name="app_name" translatable="false">Switchyard</string>
     <string name="ok">OK</string>
     <string name="cancel">Cancel</string>
     <string name="close">Close</string>
@@ -91,7 +91,7 @@
     <string name="name_hint">Router</string>
     <string name="address_label">Address</string>
     <string name="address_intro">The same address you would type in a browser. Without http:// or https:// in front, Switchyard uses https for sites on the internet and http for devices at home.</string>
-    <string name="address_hint">example.com</string>
+    <string name="address_hint" translatable="false">example.com</string>
     <string name="external_browser_label">Use an external browser</string>
     <string name="external_browser_hint">Choose this for sites that need a full browser for sign-in. Switchyard keeps the entry but opens it only after you confirm. In-app page, login, website notification and background page options are paused; separate device alerts still run if enabled.</string>
     <string name="external_browser_row">%1$s · Browser</string>
@@ -125,7 +125,7 @@
     <string name="identify_app_intro">Off by default. Turn it on only if this site needs the app name and version. Other content loaded in its pages may see it too. Changing the site address turns it off if you move to another origin.</string>
     <string name="login_page_label">Login page address (optional)</string>
     <string name="login_page_intro">Only for a site that just says “unauthorized” when you\'re logged out. Switchyard then opens this page for you.</string>
-    <string name="login_page_hint">/login</string>
+    <string name="login_page_hint" translatable="false">/login</string>
     <string name="save">Save</string>
     <string name="bad_address">That address doesn\'t look right. It should look like example.com, or 10.0.0.5:8080 for a device at home</string>
     <string name="bad_login_page">The login page address doesn\'t look right. It should look like /login</string>
@@ -194,7 +194,7 @@
     <string name="alert_feed_label">Alerts from this site</string>
     <string name="alert_feed_intro">For a site that offers its own alerts for Switchyard. Its instructions give you the address and the key.</string>
     <string name="feed_address_label">Alerts address</string>
-    <string name="feed_address_hint">/alerts</string>
+    <string name="feed_address_hint" translatable="false">/alerts</string>
     <string name="feed_key_label">Key</string>
     <string name="feed_key_intro">Kept encrypted on this phone. You can\'t look at it again after saving.</string>
     <string name="feed_key_hint">Paste the key</string>

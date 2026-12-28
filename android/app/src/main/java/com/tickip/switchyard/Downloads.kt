@@ -125,11 +125,11 @@ object Downloads {
         startNext()
         report()
         val text = when (failure) {
-            null -> app.getString(R.string.download_done, job.name)
+            null -> app.getString(R.string.download_done, app.displayLabel(job.name))
             is Cancelled -> return
-            is Failure -> app.getString(failure.messageRes, job.name, *failure.args)
-            is SSLException -> app.getString(R.string.download_certificate, job.name)
-            else -> app.getString(R.string.download_failed, job.name)
+            is Failure -> app.getString(failure.messageRes, app.displayLabel(job.name), *failure.args)
+            is SSLException -> app.getString(R.string.download_certificate, app.displayLabel(job.name))
+            else -> app.getString(R.string.download_failed, app.displayLabel(job.name))
         }
         tell(text, failure == null)
     }
@@ -146,8 +146,8 @@ object Downloads {
             when {
                 jobs.isEmpty() -> null
                 one == null -> app.resources.getQuantityString(R.plurals.downloads_running, jobs.size, jobs.size)
-                one.percent < 0 -> app.getString(R.string.download_running, one.name)
-                else -> app.getString(R.string.download_running_percent, one.name, one.percent)
+                one.percent < 0 -> app.getString(R.string.download_running, app.displayLabel(one.name))
+                else -> app.getString(R.string.download_running_percent, app.displayLabel(one.name), one.percent)
             },
         )
     }

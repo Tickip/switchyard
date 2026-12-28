@@ -29,6 +29,10 @@ and omits the built-in updater. The normal GitHub build is unchanged. See
 [readiness and outstanding checks](fdroid-readiness.md) before considering
 a store submission.
 
+For localization changes, validate both shared and GitHub updater resources
+with the checker and run both debug variants. See [translator instructions
+and the RTL/device checklist](localization.md).
+
 ### Release signing
 
 `assembleRelease` signs with the release key when these environment variables

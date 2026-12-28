@@ -12,10 +12,10 @@ class LinkPrompter(private val activity: Activity) {
     /** [to] is the other site's name, or null for the browser. */
     fun ask(from: String, to: String?, url: String, open: () -> Unit) = show(
         AlertDialog.Builder(activity)
-            .setTitle(if (to != null) activity.getString(R.string.link_title, to) else activity.getString(R.string.link_title_outside))
+            .setTitle(if (to != null) activity.getString(R.string.link_title, activity.displayLabel(to)) else activity.getString(R.string.link_title_outside))
             .setMessage(
-                if (to != null) activity.getString(R.string.link_text, from, to, url)
-                else activity.getString(R.string.link_text_outside, from, url),
+                if (to != null) activity.getString(R.string.link_text, activity.displayLabel(from), activity.displayLabel(to), activity.displayAddress(url))
+                else activity.getString(R.string.link_text_outside, activity.displayLabel(from), activity.displayAddress(url)),
             )
             .setPositiveButton(R.string.link_open) { _, _ -> dialog = null; open() }
             .setNegativeButton(R.string.cancel, null),
@@ -26,8 +26,8 @@ class LinkPrompter(private val activity: Activity) {
         var answer: NotePermission? = null
         show(
             AlertDialog.Builder(activity)
-                .setTitle(activity.getString(R.string.notes_title, site.name))
-                .setMessage(activity.getString(R.string.notes_text, site.name, Address.parse(site.url)!!.base))
+                .setTitle(activity.getString(R.string.notes_title, activity.displayLabel(site.name)))
+                .setMessage(activity.getString(R.string.notes_text, activity.displayLabel(site.name), activity.displayAddress(Address.parse(site.url)!!.base)))
                 .setPositiveButton(R.string.notes_allow) { _, _ -> answer = NotePermission.ALLOWED }
                 .setNegativeButton(R.string.notes_block) { _, _ -> answer = NotePermission.BLOCKED },
         ) { done(answer) }
@@ -36,7 +36,7 @@ class LinkPrompter(private val activity: Activity) {
     /** [answer] isn't called when the box is only taken away. */
     fun askDownload(site: Site, file: FileOffer, answer: (Boolean) -> Unit) {
         val size = if (file.size > 0) Formatter.formatShortFileSize(activity, file.size) else activity.getString(R.string.download_size_unknown)
-        val text = activity.getString(R.string.download_ask_text, site.name, file.name, size, file.from)
+        val text = activity.getString(R.string.download_ask_text, activity.displayLabel(site.name), activity.displayLabel(file.name), size, activity.displayAddress(file.from))
         show(
             AlertDialog.Builder(activity)
                 .setTitle(if (file.installable) R.string.download_ask_app_title else R.string.download_ask_title)

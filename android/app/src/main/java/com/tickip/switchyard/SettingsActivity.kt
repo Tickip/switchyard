@@ -125,7 +125,7 @@ class SettingsActivity : Activity() {
                     R.string.export_sanitized_counts, share.origins.size, share.sourceCount,
                 ))
                 if (share.size.limit != null) append("\n").append(getString(R.string.export_sanitized_recovery))
-                append("\n\n").append(share.origins.joinToString("\n"))
+                append("\n\n").append(share.origins.joinToString("\n") { displayAddress(it) })
             }
             AlertDialog.Builder(this)
                 .setTitle(R.string.export_sanitized_title)
@@ -225,8 +225,8 @@ class SettingsActivity : Activity() {
             append(
                 when {
                     plan.removed.isEmpty() -> getString(R.string.import_replace_explained)
-                    plan.removed.size <= 10 -> getString(R.string.import_replace_removes, plan.removed.joinToString(", ") { it.name })
-                    else -> getString(R.string.import_replace_removes_many, plan.removed.size, plan.removed.take(10).joinToString(", ") { it.name })
+                    plan.removed.size <= 10 -> getString(R.string.import_replace_removes, plan.removed.joinToString(", ") { displayLabel(it.name) })
+                    else -> getString(R.string.import_replace_removes_many, plan.removed.size, plan.removed.take(10).joinToString(", ") { displayLabel(it.name) })
                 },
             )
         }

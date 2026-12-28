@@ -98,7 +98,7 @@ class Background : Service() {
             .setOngoing(true)
             .setShowWhen(false)
             .addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_switch), getString(R.string.background_stop), stop).build())
-        val text = names.joinToString(", ")
+        val text = names.joinToString(", ") { displayLabel(it) }
         return builder()
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))

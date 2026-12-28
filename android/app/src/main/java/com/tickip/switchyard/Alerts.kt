@@ -211,16 +211,16 @@ object Alerts {
 
     private fun apply(context: Context, site: Site, effect: FeedRule.Effect) = when (effect) {
         is FeedRule.Effect.ShowItem -> effect.item.let {
-            show(context, site, NOTE_ITEM, context.getString(R.string.feed_item_title, site.name, it.title), it.body, effect.quiet, it.id)
+            show(context, site, NOTE_ITEM, context.getString(R.string.feed_item_title, context.displayLabel(site.name), context.displayLabel(it.title)), it.body, effect.quiet, it.id)
         }
         is FeedRule.Effect.HideItem -> cancel(context, itemTag(site.id, effect.id), NOTE_ITEM)
         is FeedRule.Effect.ShowMore -> show(
-            context, site, NOTE_MORE, context.getString(R.string.feed_more_title, site.name),
+            context, site, NOTE_MORE, context.getString(R.string.feed_more_title, context.displayLabel(site.name)),
             context.resources.getQuantityString(R.plurals.feed_more, effect.count, effect.count), effect.quiet,
         )
         FeedRule.Effect.HideMore -> cancel(context, site.id, NOTE_MORE)
         is FeedRule.Effect.ShowDaily ->
-            show(context, site, NOTE_DAILY, context.getString(R.string.feed_item_title, site.name, effect.daily.title), effect.daily.body)
+            show(context, site, NOTE_DAILY, context.getString(R.string.feed_item_title, context.displayLabel(site.name), context.displayLabel(effect.daily.title)), effect.daily.body)
         FeedRule.Effect.ShowStale -> show(context, site, NOTE_STALE, R.string.feed_stale_title, context.getString(R.string.feed_stale_text))
         FeedRule.Effect.HideStale -> cancel(context, site.id, NOTE_STALE)
     }
@@ -239,7 +239,7 @@ object Alerts {
                 PrinterRule.Event.ATTENTION -> Triple(NOTE_TROUBLE, R.string.alert_attention_title, R.string.alert_attention_text)
                 PrinterRule.Event.ERROR -> Triple(NOTE_TROUBLE, R.string.alert_error_title, R.string.alert_error_text)
             }
-            val file = PrinterRule.fileFor(event, old.printer, next, answer.status)?.let { "\n" + context.getString(R.string.alert_file, it) }.orEmpty()
+            val file = PrinterRule.fileFor(event, old.printer, next, answer.status)?.let { "\n" + context.getString(R.string.alert_file, context.displayLabel(it)) }.orEmpty()
             show(context, site, note, title, context.getString(text) + file)
         }
         return old.copy(
@@ -322,7 +322,7 @@ object Alerts {
     private fun itemTag(siteId: String, item: String) = "$siteId|$item"
 
     private fun show(context: Context, site: Site, note: Int, title: Int, text: String, quiet: Boolean = false) =
-        show(context, site, note, context.getString(title, site.name), text, quiet)
+        show(context, site, note, context.getString(title, context.displayLabel(site.name)), text, quiet)
 
     private fun show(context: Context, site: Site, note: Int, title: String, text: String, quiet: Boolean = false, item: String? = null) {
         val (channel, channelName) = when (note) {

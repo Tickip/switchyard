@@ -60,6 +60,7 @@
             android:importantForAutofill="no"
             android:imeOptions="actionNext"
             android:inputType="textUri"
+            android:textDirection="ltr"
             android:maxLines="1" />
 
         <Switch
@@ -171,6 +172,7 @@
             android:importantForAutofill="no"
             android:imeOptions="actionDone"
             android:inputType="textUri"
+            android:textDirection="ltr"
             android:maxLines="1" />
 
         <TextView
@@ -293,6 +295,7 @@
                 android:importantForAutofill="no"
                 android:imeOptions="actionNext"
                 android:inputType="textUri"
+                android:textDirection="ltr"
                 android:maxLines="1" />
 
             <TextView

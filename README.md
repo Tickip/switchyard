@@ -89,6 +89,8 @@ verification where applicable. If it refuses an update, see the
   site.
 - **Move your list to another phone.** Export a private recovery file and
   re-import it. There is also a separate origins-only sharing copy.
+- **English and Spanish interface.** Choose a language in Android 13 or newer's
+  system App languages settings; older devices follow the system language.
 
 [Full feature and usage guide](docs/usage-and-security.md#what-it-does).
 
@@ -190,7 +192,7 @@ cd android
 ```
 
 [Build, test and F-Droid preparation](docs/build-and-release.md#build).
-[Contributing](CONTRIBUTING.md) · [Security reporting](SECURITY.md).
+[Contributing](CONTRIBUTING.md) · [Translate Switchyard](docs/localization.md) · [Security reporting](SECURITY.md).
 
 ### Release signing
 

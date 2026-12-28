@@ -146,13 +146,13 @@ class EditSiteActivity : Activity() {
         val loginUrl = when (val page = Address.loginPage(login.text.toString(), url)) {
             is Address.LoginPage.Ok -> page.url
             Address.LoginPage.Invalid -> return say(getString(R.string.bad_login_page))
-            Address.LoginPage.OtherSite -> return say(getString(R.string.login_page_elsewhere, Address.parse(url)!!.base))
+            Address.LoginPage.OtherSite -> return say(getString(R.string.login_page_elsewhere, displayAddress(Address.parse(url)!!.base)))
         }
         val feed = Address.loginPage(feedAddress.text.toString(), url)
         val feedUrl = (feed as? Address.LoginPage.Ok)?.url
         val key = feedKey.text.toString().takeIf { it.isNotBlank() }?.let { FeedKey.clean(it) }
         if (alertFeed.isChecked) {
-            if (feed == Address.LoginPage.OtherSite) return say(getString(R.string.feed_elsewhere, Address.parse(url)!!.base))
+            if (feed == Address.LoginPage.OtherSite) return say(getString(R.string.feed_elsewhere, displayAddress(Address.parse(url)!!.base)))
             if (feedUrl == null) return say(getString(R.string.feed_bad_address))
             if (key == null && feedKey.text.isNotBlank()) return say(getString(R.string.feed_bad_key))
         }
@@ -332,10 +332,10 @@ class EditSiteActivity : Activity() {
             say(R.string.clear_site_data_changed)
             return
         }
-        val entries = group.joinToString("\n") { "• " + it.name }
+        val entries = group.joinToString("\n") { "• " + displayLabel(it.name) }
         AlertDialog.Builder(this)
             .setTitle(R.string.clear_site_data_title)
-            .setMessage(getString(R.string.clear_site_data_message, Address.origin(group.first().url), entries))
+            .setMessage(getString(R.string.clear_site_data_message, displayAddress(Address.origin(group.first().url)), entries))
             .setPositiveButton(R.string.clear_site_data_confirm) { _, _ ->
                 when (SiteDataReset.clear(prefs, group)) {
                     SiteDataReset.Result.RESET -> {

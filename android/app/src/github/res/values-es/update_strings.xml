@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Spanish (es). Keep positional format arguments and literal URLs unchanged. -->
+    <string name="updates_label">Actualizaciones</string>
+    <string name="automatic_updates">Buscar actualizaciones automáticamente</string>
+    <string name="automatic_updates_hint">Activado de forma predeterminada. Consulta GitHub al abrir o volver a la aplicación, como máximo una vez por hora. Desactívalo para comprobar solo cuando elijas Buscar actualizaciones.</string>
+    <string name="check_updates">Buscar actualizaciones</string>
+    <string name="update_available">Nueva versión %1$s disponible</string>
+    <string name="update_download">Actualizar</string>
+    <string name="update_checking">Comprobando…</string>
+    <string name="update_up_to_date">Tienes la última versión (%1$s)</string>
+    <string name="update_check_failed">No se pudo comprobar. Inténtalo más tarde.</string>
+    <string name="update_downloading">Descargando la actualización…</string>
+    <string name="update_downloading_percent">Descargando la actualización… %1$d%%</string>
+    <string name="update_failed_download">La descarga falló. Inténtalo más tarde.</string>
+    <string name="update_failed_unreadable">La descarga no es una aplicación legible, por lo que se eliminó</string>
+    <string name="update_failed_signer">La descarga no está firmada como esta aplicación, por lo que se eliminó</string>
+    <string name="update_failed_not_newer">La descarga no es posterior a esta versión, por lo que se eliminó</string>
+    <string name="update_allow_installs">Permite que Switchyard instale aplicaciones y vuelve para actualizar</string>
+    <string name="update_no_installer">No se pudo abrir el instalador de Android</string>
+</resources>

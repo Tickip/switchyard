@@ -153,7 +153,7 @@ class SitePicker(private val activity: Activity, private val prefs: Prefs, priva
             groups.text = when (val selected = group) {
                 null -> activity.getString(R.string.all_groups)
                 "" -> activity.getString(R.string.ungrouped_sites)
-                else -> activity.getString(R.string.group_filter_label, selected)
+                else -> activity.getString(R.string.group_filter_label, activity.displayLabel(selected))
             }
             filterNote.visibility = if (isFiltered && all.size > 1) View.VISIBLE else View.GONE
             notifyDataSetChanged()
@@ -164,7 +164,7 @@ class SitePicker(private val activity: Activity, private val prefs: Prefs, priva
             val labels = values.map { when (it) {
                 null -> activity.getString(R.string.all_groups)
                 "" -> activity.getString(R.string.ungrouped_sites)
-                else -> activity.getString(R.string.site_group_label, it)
+                else -> activity.getString(R.string.site_group_label, activity.displayLabel(it))
             } }.toTypedArray()
             showSecondary(AlertDialog.Builder(activity)
                 .setTitle(R.string.change_group)
@@ -187,34 +187,34 @@ class SitePicker(private val activity: Activity, private val prefs: Prefs, priva
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(site.argb) }
             }
             view.findViewById<TextView>(R.id.name).apply {
-                text = site.name
+                text = activity.displayLabel(site.name)
                 typeface = if (current) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             }
-            val address = if (site.externalBrowser) activity.getString(R.string.external_browser_row, Address.display(site.url))
-                else Address.display(site.url)
+            val address = if (site.externalBrowser) activity.getString(R.string.external_browser_row, activity.displayAddress(Address.display(site.url)))
+                else activity.displayAddress(Address.display(site.url))
             view.findViewById<TextView>(R.id.address).text = address
             view.findViewById<View>(R.id.current_site).visibility = if (current) View.VISIBLE else View.GONE
             view.findViewById<TextView>(R.id.site_group).apply {
                 visibility = if (site.group == null) View.GONE else View.VISIBLE
-                text = site.group?.let { activity.getString(R.string.site_group_label, it) }.orEmpty()
+                text = site.group?.let { activity.getString(R.string.site_group_label, activity.displayLabel(it)) }.orEmpty()
             }
             view.findViewById<View>(R.id.site_details).apply {
                 val label = activity.getString(
                     if (current) R.string.site_row_current_label else R.string.site_row_label,
-                    site.name, address,
+                    activity.displayLabel(site.name), address,
                 )
-                contentDescription = site.group?.let { activity.getString(R.string.site_row_group, label, it) } ?: label
+                contentDescription = site.group?.let { activity.getString(R.string.site_row_group, label, activity.displayLabel(it)) } ?: label
                 setOnClickListener { pick(site) }
             }
             view.findViewById<View>(R.id.drag_site).apply {
                 visibility = if (canReorder) View.VISIBLE else View.GONE
-                contentDescription = activity.getString(R.string.move_site_label, site.name)
+                contentDescription = activity.getString(R.string.move_site_label, activity.displayLabel(site.name))
                 // A tap/keyboard activation exposes equivalent move controls. Long press starts drag.
                 setOnClickListener { moveMenu(it, site) }
                 setOnLongClickListener { startDrag(it, view, site) }
             }
             view.findViewById<View>(R.id.more).apply {
-                contentDescription = activity.getString(R.string.more_for, site.name)
+                contentDescription = activity.getString(R.string.more_for, activity.displayLabel(site.name))
                 setOnClickListener { menu(it, site) }
             }
             return view
@@ -294,7 +294,7 @@ class SitePicker(private val activity: Activity, private val prefs: Prefs, priva
             refresh()
             val position = after.indexOfFirst { it.id == id }
             if (position >= 0) {
-                list.announceForAccessibility(activity.getString(R.string.site_order_changed, after[position].name, position + 1))
+                list.announceForAccessibility(activity.getString(R.string.site_order_changed, activity.displayLabel(after[position].name), position + 1))
             }
         }
 
@@ -387,7 +387,7 @@ object SiteChanges {
     /** Asks before removing [site]. */
     fun remove(activity: Activity, prefs: Prefs, site: Site, done: () -> Unit) {
         AlertDialog.Builder(activity)
-            .setTitle(activity.getString(R.string.delete_title, site.name))
+            .setTitle(activity.getString(R.string.delete_title, activity.displayLabel(site.name)))
             .setMessage(R.string.delete_message)
             .setPositiveButton(R.string.delete_site) { _, _ ->
                 listChanged(activity, prefs, SiteList.remove(prefs.sites, site.id))

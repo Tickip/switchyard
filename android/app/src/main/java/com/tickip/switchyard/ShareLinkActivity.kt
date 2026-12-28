@@ -41,8 +41,8 @@ class ShareLinkActivity : Activity() {
         val site = link.site
         val builder = AlertDialog.Builder(this)
             .setTitle(if (site == null) R.string.share_add_title else R.string.share_open_title)
-            .setMessage(if (site == null) getString(R.string.share_add_text, link.url)
-                else getString(R.string.share_open_text, site.name, link.url))
+            .setMessage(if (site == null) getString(R.string.share_add_text, displayAddress(link.url))
+                else getString(R.string.share_open_text, displayLabel(site.name), displayAddress(link.url)))
             .setPositiveButton(if (site == null) R.string.add_site else R.string.link_open) { _, _ -> confirm(link) }
             .setNegativeButton(R.string.cancel, null)
             .setOnDismissListener { dismissed ->

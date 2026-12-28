@@ -64,6 +64,8 @@ android {
     }
 
     buildTypes {
+        // Debug only: exercise expansion and RTL without shipping fake locales.
+        getByName("debug") { isPseudoLocalesEnabled = true }
         release {
             isMinifyEnabled = false
             // F-Droid builds its own unsigned release; its packager supplies signing.

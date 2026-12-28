@@ -563,7 +563,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         val external = if (tab == null) prefs.site(prefs.currentId)?.takeIf { it.externalBrowser } else null
         when {
             tab == null && external != null -> showNotice(
-                getString(R.string.external_site_title, external.name), getString(R.string.external_site_text),
+                getString(R.string.external_site_title, displayLabel(external.name)), getString(R.string.external_site_text),
                 R.string.external_browser_open to { confirmBrowser(external) },
                 R.string.edit_site to { edit(external) }, R.string.open_list to { picker.show() },
             )
@@ -582,29 +582,29 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         val edit = R.string.edit_site to { edit(site) }
         val list = R.string.open_list to { picker.show() }
         val anyway = R.string.show_anyway to { tab.showPageAnyway() }
-        val address = Address.display(problem.url)
+        val address = displayAddress(Address.display(problem.url))
         when (problem) {
             is Problem.Unreachable ->
-                showNotice(getString(R.string.unreachable_title, site.name), address + "\n\n" + reason(problem), retry, edit, list)
+                showNotice(getString(R.string.unreachable_title, displayLabel(site.name)), address + "\n\n" + reason(problem), retry, edit, list)
             is Problem.Certificate ->
-                showNotice(getString(R.string.certificate_title), getString(certificateText(problem.error), site.name, address), retry, edit, list)
+                showNotice(getString(R.string.certificate_title), getString(certificateText(problem.error), displayLabel(site.name), address), retry, edit, list)
             is Problem.NeedsLoginPage ->
-                showNotice(getString(R.string.needs_login_title), getString(R.string.needs_login_text, site.name), edit, retry, anyway, list)
+                showNotice(getString(R.string.needs_login_title), getString(R.string.needs_login_text, displayLabel(site.name)), edit, retry, anyway, list)
             is Problem.StillLoggedOut ->
                 showNotice(
-                    getString(R.string.logged_out_title, site.name), getString(R.string.logged_out_text),
+                    getString(R.string.logged_out_title, displayLabel(site.name)), getString(R.string.logged_out_text),
                     R.string.open_login_page to { tab.openLoginPage() }, edit, anyway, list,
                 )
             is Problem.LoginCancelled ->
-                showNotice(getString(R.string.login_cancelled_title, site.name), getString(R.string.login_cancelled_text), R.string.log_in to { tab.reload() }, anyway, edit, list)
+                showNotice(getString(R.string.login_cancelled_title, displayLabel(site.name)), getString(R.string.login_cancelled_text), R.string.log_in to { tab.reload() }, anyway, edit, list)
             is Problem.Moved ->
                 showNotice(
-                    getString(R.string.moved_title), getString(R.string.moved_text, site.name, problem.newAddress),
+                    getString(R.string.moved_title), getString(R.string.moved_text, displayLabel(site.name), displayAddress(problem.newAddress)),
                     R.string.moved_use to { useNewAddress(site, problem.newAddress) }, edit, list,
                 )
             is Problem.NotSecure ->
                 showNotice(
-                    getString(R.string.http_title, site.name), getString(R.string.http_text, site.name, address),
+                    getString(R.string.http_title, displayLabel(site.name)), getString(R.string.http_text, displayLabel(site.name), address),
                     R.string.http_use_https to { Route.secureAddress(site)?.let { useNewAddress(site, it) } },
                     R.string.http_accept to { acceptHttp(tab, problem.url) }, edit, list,
                 )
@@ -612,12 +612,12 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
                 prompter.hide()
                 links.hide()
                 showNotice(
-                    getString(R.string.google_signin_title), getString(R.string.google_signin_text, site.name),
+                    getString(R.string.google_signin_title), getString(R.string.google_signin_text, displayLabel(site.name)),
                     R.string.external_browser_open to { confirmBrowser(site) }, edit, retry, list,
                 )
             }
             is Problem.Crashed ->
-                showNotice(getString(R.string.crashed_title), getString(R.string.crashed_text, site.name), retry, edit, list)
+                showNotice(getString(R.string.crashed_title), getString(R.string.crashed_text, displayLabel(site.name)), retry, edit, list)
         }
     }
 
@@ -635,7 +635,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
             if (!ExternalBrowser.launch(this, url)) Toast.makeText(this, R.string.external_browser_missing, Toast.LENGTH_LONG).show()
         }
         fun text(url: String, exact: Boolean) = buildString {
-            append(getString(R.string.external_browser_address, url))
+            append(getString(R.string.external_browser_address, displayAddress(url)))
             append("\n\n").append(getString(R.string.external_browser_privacy))
             if (exact) append("\n\n").append(getString(R.string.external_browser_address_warning))
             if (!Address.isHttps(url)) append("\n\n").append(getString(R.string.external_browser_http_warning))
@@ -852,7 +852,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         if (links.isUp || prompter.isUp || appNotice?.isShowing == true) return
         val (site, refused) = Alerts.takeLoginProblem(this) ?: return
         appNotice = AlertDialog.Builder(this)
-            .setTitle(getString(R.string.printer_login_title, site.name))
+            .setTitle(getString(R.string.printer_login_title, displayLabel(site.name)))
             .setMessage(if (refused) R.string.printer_login_refused else R.string.printer_login_missing)
             .setPositiveButton(R.string.printer_login_open) { _, _ -> prefs.site(site.id)?.let { open(it) } }
             .setNegativeButton(R.string.close, null)
@@ -864,7 +864,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         if (links.isUp || prompter.isUp || appNotice?.isShowing == true) return
         val (site, problem) = Alerts.takeFeedProblem(this) ?: return
         appNotice = AlertDialog.Builder(this)
-            .setTitle(getString(R.string.feed_problem_title, site.name))
+            .setTitle(getString(R.string.feed_problem_title, displayLabel(site.name)))
             .setMessage(
                 when (problem) {
                     FeedCheck.Result.KEY_REFUSED -> R.string.feed_key_refused
@@ -881,9 +881,9 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         try {
             startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
         } catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, getString(R.string.no_app_for, uri.toString()), Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.no_app_for, displayAddress(uri.toString())), Toast.LENGTH_SHORT).show()
         } catch (_: SecurityException) {
-            Toast.makeText(this, getString(R.string.no_app_for, uri.toString()), Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.no_app_for, displayAddress(uri.toString())), Toast.LENGTH_SHORT).show()
         }
     }
 

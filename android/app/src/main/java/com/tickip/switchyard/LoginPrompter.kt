@@ -36,8 +36,8 @@ class LoginPrompter(private val activity: Activity, private val logins: LoginSto
         val remember = view.findViewById<CheckBox>(R.id.remember)
         val where = if (scope == null) key.host else "${scope.host}:${scope.port}"
         view.findViewById<TextView>(R.id.message).text =
-            if (filled) activity.getString(R.string.login_filled, tab.site.name, Address.parse(tab.site.url)!!.base)
-            else activity.getString(if (wasWrong) R.string.login_wrong else if (scope == null) R.string.login_unsure else R.string.login_message, where)
+            if (filled) activity.getString(R.string.login_filled, activity.displayLabel(tab.site.name), activity.displayAddress(Address.parse(tab.site.url)!!.base))
+            else activity.getString(if (wasWrong) R.string.login_wrong else if (scope == null) R.string.login_unsure else R.string.login_message, activity.displayAddress(where))
         user.setText(saved?.user ?: "")
         remember.isChecked = scope != null && logins.isRemembered(scope)
         // Without a certain port there is nothing safe to tie the login to.

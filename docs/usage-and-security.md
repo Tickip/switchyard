@@ -151,6 +151,12 @@
   These optional preferences are included in the private list backup, not the
   sanitized sharing copy. Default settings leave the existing page behavior
   alone; the app continues to follow the phone's light or dark mode.
+- **Language.** English and Spanish interface resources are included. On
+  Android 13 or later, choose a language in system App languages settings;
+  older devices follow the system language. Other languages use English
+  fallback where a translation is unavailable. Website content and saved
+  addresses, names and credentials are not translated. See the [translation
+  and RTL test guidance](localization.md) to contribute additional locales.
 
 Switchyard keeps your site list and saved logins on the phone; it does not run
 an analytics service or upload that list. Network requests come from:

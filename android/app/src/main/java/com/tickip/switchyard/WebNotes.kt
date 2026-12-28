@@ -54,7 +54,7 @@ object WebNotes {
         Alerts.post(
             context, tag, NOTE, CHANNEL, R.string.channel_web, NotificationManager.IMPORTANCE_DEFAULT,
             // The user's own name for the site always comes first, so one site can't pass for another.
-            title = if (note.title.isEmpty()) site.name else context.getString(R.string.feed_item_title, site.name, note.title),
+            title = if (note.title.isEmpty()) context.displayLabel(site.name) else context.getString(R.string.feed_item_title, context.displayLabel(site.name), context.displayLabel(note.title)),
             text = note.body,
             quiet = note.silent,
             onlyAlertOnce = !note.renotify,
