@@ -25,8 +25,16 @@ class PageAddressTest {
             assertNull(url, PageAddress.from(url, site))
     }
 
-    @Test fun foreignAddressIsNotRelabelledByLegacyIdnNormalization() {
-        assertEquals(true, PageAddress.from("https://faß.de/path", "https://fass.de/")?.otherOrigin)
+    @Test fun rawUnicodePageAddressIsUnavailableRatherThanNormalizing() {
+        // Current-page actions preserve the actual browser URL; only a strict written ASCII
+        // authority can be handed off, unlike explicit user entry which may canonicalize IDNs.
+        assertNull(PageAddress.from("https://faß.de/path", "https://fass.de/"))
+    }
+
+    @Test fun canonicalForeignIdnIsNotRelabelledByLegacyNormalization() {
+        val canonical = "https://xn--fa-hia.de/path"
+        assertEquals(PageAddress(canonical, true), PageAddress.from(canonical, "https://fass.de/"))
+        assertEquals(PageAddress(canonical, false), PageAddress.from(canonical, "https://xn--fa-hia.de/"))
     }
 
     @Test fun rejectsOversizeBinderPayload() {
