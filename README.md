@@ -176,9 +176,17 @@ only when you allow it for that site.
   disk. Starting fresh is distinct from confirmed physical deletion. If saving
   the new profile or restoring the previous list fails, the app protects the old
   profile against automatic orphan cleanup and tells you the outcome is
-  uncertain. Cleanup can also fail after detachment; old data may then remain
-  on disk. It cannot safely clear one site in shared-storage mode, so that
-  reset is refused.
+  uncertain. Cleanup can also fail after detachment. If the durable cleanup
+  guard cannot be released, restart will not delete that protected orphan;
+  inaccessible old data may stay on disk indefinitely. There is no safe
+  selective recovery in the app for this case. If removing those bytes is
+  necessary, export the site list first and preserve any login/alert
+  credentials you need separately (the list does not contain either); then
+  manually clear Switchyard's entire
+  app storage in Android Settings and restore the list. This erases every
+  site's browsing data and all saved settings, not just the affected site's.
+  It cannot safely clear one site in shared-storage mode, so that reset is
+  refused.
 - This needs an up-to-date Android System WebView. With an older one all sites
   share one storage, as browsers do for one machine; the app then says so
   once, and permanently in **Settings**.

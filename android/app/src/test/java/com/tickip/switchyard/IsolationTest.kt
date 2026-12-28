@@ -67,6 +67,62 @@ class IsolationTest {
         assertEquals(ResetWrite.Result.ROTATED, ResetWrite.persist({ true }, { true }, { false }, { true }))
     }
 
+    @Test fun fileChooserKeepsOwnerAndRefusesOverlappingRequests() {
+        val gate = FileChooserGate<Any, String>()
+        val owner = Any()
+        val unrelated = Any()
+        val received = mutableListOf<String?>()
+        assertTrue(gate.begin(owner, { true }) { received += it })
+        gate.cancel(unrelated)
+        assertTrue(gate.awaitingResult)
+        assertFalse(gate.begin(unrelated, { true }) { throw AssertionError("must not replace original chooser") })
+        gate.complete { "picked" }
+        assertEquals(listOf("picked"), received)
+        assertFalse(gate.awaitingResult)
+    }
+
+    @Test fun invalidatedChooserKeepsTombstoneUntilDelayedResult() {
+        val gate = FileChooserGate<Any, String>()
+        val old = Any()
+        val new = Any()
+        val received = mutableListOf<String?>()
+        assertTrue(gate.begin(old, { true }) { received += it })
+        gate.cancel(old)
+        assertEquals(listOf<String?>(null), received)
+        assertTrue(gate.awaitingResult)
+        assertFalse(gate.begin(new, { true }) { throw AssertionError("must not receive old result") })
+        gate.complete { throw AssertionError("must not read stale intent") }
+        assertFalse(gate.awaitingResult)
+        assertTrue(gate.begin(new, { true }) { received += it })
+        gate.complete { "new pick" }
+        assertEquals(listOf(null, "new pick"), received)
+    }
+
+    @Test fun fileChooserChecksCurrentRevisionBeforeReadingResult() {
+        val gate = FileChooserGate<Any, String>()
+        var current = true
+        val received = mutableListOf<String?>()
+        assertTrue(gate.begin(Any(), { current }) { received += it })
+        current = false
+        gate.complete { throw AssertionError("must not read superseded profile result") }
+        assertEquals(listOf<String?>(null), received)
+    }
+
+    @Test fun chooserRecreationCancellationAndLaunchFailure() {
+        val gate = FileChooserGate<Any, String>(awaiting = true)
+        val owner = Any()
+        val received = mutableListOf<String?>()
+        assertFalse(gate.begin(owner, { true }) { received += it })
+        gate.complete { throw AssertionError("old activity callback is gone") }
+        assertTrue(gate.begin(owner, { true }) { received += it })
+        gate.launchFailed()
+        assertTrue(received.isEmpty())
+        assertFalse(gate.awaitingResult)
+        assertTrue(gate.begin(owner, { true }) { received += it })
+        gate.complete { null }
+        assertEquals(listOf<String?>(null), received)
+    }
+
     // ── storage ──────────────────────────────────────────────────────
 
     @Test fun oneStoragePerOrigin() {

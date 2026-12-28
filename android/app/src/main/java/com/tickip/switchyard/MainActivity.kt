@@ -38,6 +38,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         /** How many sites stay loaded, the one on screen included. */
         private const val MAX_LOADED = 4
         private const val REQUEST_FILES = 1
+        private const val FILES_PENDING = "file_chooser_pending"
         private const val REQUEST_NOTIFICATIONS = 2
     }
 
@@ -84,10 +85,6 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     private val settler = { settle() }
     private val resetTabs: (Set<String>) -> Unit = { ids ->
         // Do not preserve history or stale alert-driven navigation for the old profile.
-        if (shown?.site?.id?.let { it in ids } == true) {
-            fileCallback?.onReceiveValue(null)
-            fileCallback = null
-        }
         ids.forEach(::forgetTab)
         revive = revive.filterNot { it in ids }
         if (wanted?.first?.let { it in ids } == true) wanted = null
@@ -99,7 +96,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     private var noticeKey: Pair<String, String>? = null
     private var pageFocusMode = ViewGroup.FOCUS_BEFORE_DESCENDANTS
     private var pageAccessibilityMode = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
-    private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private var fileChooser = FileChooserGate<SiteTab, Array<Uri>>()
     private var onScreen = false
 
     /** True while the first touch of a gesture is being passed around. */
@@ -109,6 +106,9 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A rebuilt Activity no longer owns the old WebView/callback, but
+        // the picker may still return its result. Keep that request reserved.
+        fileChooser = FileChooserGate(savedInstanceState?.getBoolean(FILES_PENDING) == true)
         setContentView(R.layout.activity_main)
         prefs = Prefs(this)
         Profiles.start(this, prefs)
@@ -220,6 +220,11 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         super.onPause()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean(FILES_PENDING, fileChooser.awaitingResult)
+        super.onSaveInstanceState(outState)
+    }
+
     @Deprecated("Plain Activity has no newer way to hand things to its rebuilt self")
     override fun onRetainNonConfigurationInstance(): Any {
         tabs.values.forEach { tab -> tab.save()?.let { dropped.put(tab.site, it) } }
@@ -245,8 +250,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         pageTools.dismiss()
         appNotice?.dismiss()
         positionDialog?.dismiss()
-        fileCallback?.onReceiveValue(null)
-        fileCallback = null
+        fileChooser.cancelAll()
         shown = null
         tabs.values.forEach { it.close() }
         tabs.clear()
@@ -393,6 +397,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         recent.remove(id)
         val tab = tabs.remove(id) ?: return
         fullscreen.hide(tab)
+        fileChooser.cancel(tab)
         if (shown === tab) {
             pageTools.dismiss()
             shown = null
@@ -695,9 +700,14 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     }
 
     /** Any kind of file: sites often name types (".abc") the phone's file picker doesn't know, which would hide them. */
-    override fun chooseFiles(callback: ValueCallback<Array<Uri>>, multiple: Boolean): Boolean {
-        fileCallback?.onReceiveValue(null)
-        fileCallback = callback
+    override fun chooseFiles(tab: SiteTab, callback: ValueCallback<Array<Uri>>, multiple: Boolean): Boolean {
+        val revision = tab.site
+        val document = tab.pageToolsGeneration
+        val current = {
+            tabs[revision.id] === tab && tab.isCurrent() && SiteStorage.sameRevision(tab.site, revision) &&
+                tab.pageToolsGeneration == document
+        }
+        if (shown !== tab || !fileChooser.begin(tab, current, { callback.onReceiveValue(it) })) return false
         val intent = Intent(Intent.ACTION_GET_CONTENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
             .setType("*/*")
@@ -706,7 +716,11 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
             startActivityForResult(intent, REQUEST_FILES)
             true
         } catch (_: ActivityNotFoundException) {
-            fileCallback = null
+            fileChooser.launchFailed()
+            Toast.makeText(this, R.string.no_file_picker, Toast.LENGTH_SHORT).show()
+            false
+        } catch (_: SecurityException) {
+            fileChooser.launchFailed()
             Toast.makeText(this, R.string.no_file_picker, Toast.LENGTH_SHORT).show()
             false
         }
@@ -714,17 +728,17 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode != REQUEST_FILES) return super.onActivityResult(requestCode, resultCode, data)
-        val callback = fileCallback ?: return
-        fileCallback = null
-        val clip = data?.clipData
-        val uris = when {
-            resultCode != RESULT_OK || data == null -> emptyList()
-            clip != null -> (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
-            else -> listOfNotNull(data.data)
+        fileChooser.complete {
+            val clip = data?.clipData
+            val uris = when {
+                resultCode != RESULT_OK || data == null -> emptyList()
+                clip != null -> (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+                else -> listOfNotNull(data.data)
+            }
+            // Another app could answer with this app's own private files; only real picks go to the site.
+            val safe = uris.filter { it.scheme == "content" && it.authority?.startsWith(packageName) != true }
+            safe.toTypedArray().takeIf { it.isNotEmpty() }
         }
-        // Another app could answer with this app's own private files; only real picks go to the site.
-        val safe = uris.filter { it.scheme == "content" && it.authority?.startsWith(packageName) != true }
-        callback.onReceiveValue(safe.toTypedArray().takeIf { it.isNotEmpty() })
     }
 
     override fun download(tab: SiteTab, url: String, name: String, userAgent: String?, mimeType: String?) =

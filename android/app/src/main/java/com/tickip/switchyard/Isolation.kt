@@ -82,6 +82,60 @@ internal object ResetWrite {
     }
 }
 
+/**
+ * One outstanding Android file chooser, tied to its exact owner and revision.
+ * With an invalidated owner we retain a result tombstone: the next chooser
+ * cannot accidentally receive a previous activity's delayed result.
+ */
+internal class FileChooserGate<Owner : Any, Value : Any>(awaiting: Boolean = false) {
+    private class Pending<Owner, Value>(
+        val owner: Owner,
+        val current: () -> Boolean,
+        val deliver: (Value?) -> Unit,
+    )
+
+    private var pending: Pending<Owner, Value>? = null
+    var awaitingResult = awaiting
+        private set
+
+    fun begin(owner: Owner, current: () -> Boolean, deliver: (Value?) -> Unit): Boolean {
+        if (awaitingResult || !(try { current() } catch (_: Exception) { false })) return false
+        awaitingResult = true
+        pending = Pending(owner, current, deliver)
+        return true
+    }
+
+    /** Only this owner is being invalidated; a different owner's chooser is untouched. */
+    fun cancel(owner: Owner) {
+        if (pending?.owner === owner) cancelAll()
+    }
+
+    /** Cancel while the WebView still exists, but do not reuse its pending request code. */
+    fun cancelAll() {
+        val old = pending
+        pending = null
+        // A renderer may already be gone. Cancellation must not abort tab cleanup.
+        try { old?.deliver?.invoke(null) } catch (_: Exception) { }
+    }
+
+    /** The chooser was never launched; Android cannot send a result for it. */
+    fun launchFailed() {
+        pending = null
+        awaitingResult = false
+    }
+
+    fun complete(value: () -> Value?) {
+        val old = pending
+        pending = null
+        awaitingResult = false
+        if (old == null) return
+        // Never inspect a stale chooser's returned content.
+        val valid = try { old.current() } catch (_: Exception) { false }
+        val result = if (valid) try { value() } catch (_: Exception) { null } else null
+        try { old.deliver(result) } catch (_: Exception) { }
+    }
+}
+
 /** What a page may load from. */
 object RequestRule {
     /**

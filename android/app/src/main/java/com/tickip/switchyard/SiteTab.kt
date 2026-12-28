@@ -71,7 +71,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         fun askNotes(tab: SiteTab)
         fun sayBlocked(messageRes: Int)
         fun askLogin(tab: SiteTab)
-        fun chooseFiles(callback: ValueCallback<Array<Uri>>, multiple: Boolean): Boolean
+        fun chooseFiles(tab: SiteTab, callback: ValueCallback<Array<Uri>>, multiple: Boolean): Boolean
         /** Asks about the next of [SiteTab.downloads], now or once this site is on screen; [SiteTab.downloadAnswered] follows. */
         fun askDownload(tab: SiteTab)
         fun download(tab: SiteTab, url: String, name: String, userAgent: String?, mimeType: String?)
@@ -538,7 +538,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         }
 
         override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean =
-            host.isShown(this@SiteTab) && host.chooseFiles(callback, params.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
+            isCurrent() && host.isShown(this@SiteTab) && host.chooseFiles(this@SiteTab, callback, params.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
 
         override fun onShowCustomView(view: View, callback: CustomViewCallback) {
             val eligible = !closed && host.isShown(this@SiteTab) && problem == null
