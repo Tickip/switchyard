@@ -1,0 +1,70 @@
+name: Bug report
+description: Report a reproducible problem in Switchyard.
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report is public. Do not include real site addresses (including private IPs, hostnames, URLs or query parameters), usernames, passwords, cookies, tokens, alert keys, or personal data. Redact screenshots and logs before attaching them. Use dummy values such as `https://example.com`.
+        If the issue may be a vulnerability, use the [security policy](https://github.com/Tickip/switchyard/security/policy) instead. Search existing issues before filing.
+  - type: input
+    id: app_version
+    attributes:
+      label: Switchyard version
+      description: Found in Switchyard Settings.
+      placeholder: e.g. 0.4.2
+    validations:
+      required: true
+  - type: input
+    id: android_version
+    attributes:
+      label: Android version
+      description: Found in the phone's Android settings.
+      placeholder: e.g. Android 15
+    validations:
+      required: true
+  - type: input
+    id: webview_version
+    attributes:
+      label: Android System WebView version
+      description: Check the Android System WebView app information, or the selected WebView provider if different. Enter Unknown if you cannot find it.
+      placeholder: e.g. 123.0.6312.120
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: List the actions in order, using a test site and dummy data.
+      placeholder: |
+        1. Add a test site...
+        2. Open...
+        3. Observe...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What should have happened?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Additional context
+      description: Optional redacted error message or screenshot. A fictional example is enough; do not share the full site export.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy and duplicates
+      options:
+        - label: I checked for related issues, removed private information from this report and its attachments, and am not publicly reporting a suspected vulnerability.
+          required: true
