@@ -236,6 +236,30 @@ class SiteFlowsTest {
         return answer
     }
 
+    private fun waitHistoryPage(before: ThemeSnapshot, phase: String, expectedUrl: String, expectedPath: String, title: String, requireBack: Boolean) {
+        val deadline = SystemClock.elapsedRealtime() + timeout
+        var sameOwner = false
+        var exactAddress = false
+        var historyReady = false
+        var domReady = false
+        var focusReady = false
+        while (SystemClock.elapsedRealtime() < deadline) {
+            val snapshot = themeSnapshot()
+            sameOwner = snapshot != null && snapshot.activity === before.activity && snapshot.web === before.web
+            instrumentation.runOnMainSync {
+                exactAddress = sameOwner && before.web.url == expectedUrl
+                historyReady = sameOwner && before.web.canGoBack()
+                focusReady = sameOwner && before.activity.hasWindowFocus()
+            }
+            domReady = sameOwner && evaluate(before.web,
+                "document.readyState === 'complete' && location.pathname === '$expectedPath' && document.title === '$title'") == "true"
+            if (sameOwner && exactAddress && domReady && focusReady && (!requireBack || historyReady)) return
+            SystemClock.sleep(100)
+        }
+        error("History fixture $phase not ready: sameOwner=$sameOwner exactAddress=$exactAddress " +
+            "canGoBack=$historyReady domReady=$domReady focused=$focusReady")
+    }
+
     /**
      * A real user-tapped, same-origin loopback page creates a browser history
      * entry. Chromium can skip script-created history entries without user
@@ -247,35 +271,12 @@ class SiteFlowsTest {
         val start = server.url
         val target = start + "edge-back-fixture"
         val initialRequests = server.requests.count { it.path == "/edge-back-fixture" }
-        fun waitPage(phase: String, expectedUrl: String, expectedPath: String, title: String, requireBack: Boolean) {
-            val deadline = SystemClock.elapsedRealtime() + timeout
-            var sameOwner = false
-            var exactAddress = false
-            var historyReady = false
-            var domReady = false
-            var focusReady = false
-            while (SystemClock.elapsedRealtime() < deadline) {
-                val snapshot = themeSnapshot()
-                sameOwner = snapshot != null && snapshot.activity === before.activity && snapshot.web === before.web
-                instrumentation.runOnMainSync {
-                    exactAddress = sameOwner && before.web.url == expectedUrl
-                    historyReady = sameOwner && before.web.canGoBack()
-                    focusReady = sameOwner && before.activity.hasWindowFocus()
-                }
-                domReady = sameOwner && evaluate(before.web,
-                    "document.readyState === 'complete' && location.pathname === '$expectedPath' && document.title === '$title'") == "true"
-                if (sameOwner && exactAddress && domReady && focusReady && (!requireBack || historyReady)) return
-                SystemClock.sleep(100)
-            }
-            error("History fixture $phase not ready: sameOwner=$sameOwner exactAddress=$exactAddress " +
-                "canGoBack=$historyReady domReady=$domReady focused=$focusReady")
-        }
-        waitPage("home before link", start, "/", "Home A", false)
+        waitHistoryPage(before, "home before link", start, "/", "Home A", false)
         text("Open Back fixture").click()
         eventually("History fixture GET did not reach local server") {
             server.requests.count { it.path == "/edge-back-fixture" } > initialRequests
         }
-        waitPage("destination before modal", target, "/edge-back-fixture", "Back fixture A", true)
+        waitHistoryPage(before, "destination before modal", target, "/edge-back-fixture", "Back fixture A", true)
         // A competing native modal must own its Back, not the WebView.
         res("switch_button").click()
         res("site_list")
@@ -286,9 +287,9 @@ class SiteFlowsTest {
             focused && device.findObject(By.res(pkg, "site_list")) == null
         }
         // Both the actual page and its history entry must survive the modal.
-        waitPage("destination after modal Back", target, "/edge-back-fixture", "Back fixture A", true)
+        waitHistoryPage(before, "destination after modal Back", target, "/edge-back-fixture", "Back fixture A", true)
         device.pressBack()
-        waitPage("home after detail Back", start, "/", "Home A", false)
+        waitHistoryPage(before, "home after detail Back", start, "/", "Home A", false)
     }
 
     /**
@@ -344,15 +345,30 @@ class SiteFlowsTest {
         try {
             resize(960)
             verify(true)
-            assertEquals("\"#pane-back-fixture\"", evaluate(before.web,
-                "history.pushState(null,'','#pane-back-fixture');location.hash;"))
-            eventually("Pane fixture history entry was not recorded") {
-                var ready = false
-                instrumentation.runOnMainSync {
-                    ready = before.web.canGoBack() && before.web.url?.endsWith("#pane-back-fixture") == true
-                }
-                ready
+            resize(700)
+            verify(false)
+            // Prove draft/no-reload continuity before leaving the document. Tap
+            // the actual link while the pane is closed, so the synthetic wide
+            // surface does not put the accessibility target off the phone screen.
+            val home = server.url
+            val target = home + "edge-back-fixture"
+            val initialRequests = server.requests.count { it.path == "/edge-back-fixture" }
+            waitHistoryPage(before, "wide fixture home before link", home, "/", "Home A", false)
+            text("Open Back fixture").click()
+            eventually("Wide history fixture GET did not reach local server") {
+                server.requests.count { it.path == "/edge-back-fixture" } > initialRequests
             }
+            waitHistoryPage(before, "wide fixture destination", target, "/edge-back-fixture", "Back fixture A", true)
+            resize(960)
+            eventually("Wide pane did not return for history destination") {
+                var visible = false
+                instrumentation.runOnMainSync {
+                    visible = pane.visibility == View.VISIBLE && button.visibility == View.GONE &&
+                        pane.width > 0 && pane.findViewById<View>(R.id.site_list) != null
+                }
+                visible
+            }
+            waitHistoryPage(before, "destination after wide resize", target, "/edge-back-fixture", "Back fixture A", true)
             fun paneBack(viewId: Int) {
                 instrumentation.runOnMainSync {
                     val control = pane.findViewById<View>(viewId)
@@ -372,23 +388,29 @@ class SiteFlowsTest {
                     instrumentation.runOnMainSync { departed = !pane.hasFocus() && before.web.hasFocus() }
                     departed
                 }
-                assertEquals("\"#pane-back-fixture\"", evaluate(before.web, "location.hash"))
+                waitHistoryPage(before, "destination after pane Back", target, "/edge-back-fixture", "Back fixture A", true)
             }
             paneBack(R.id.site_list)
             paneBack(R.id.site_search)
             // Now that the pane has yielded focus, a further Back is the detail's.
             device.pressBack()
-            eventually("Detail Back failed after pane focus was released") {
-                evaluate(before.web, "location.hash") == "\"\""
-            }
-            resize(700)
-            verify(false)
+            waitHistoryPage(before, "home after wide detail Back", home, "/", "Home A", false)
         } finally {
             instrumentation.runOnMainSync {
                 content.layoutParams = content.layoutParams.apply { width = originalWidth }
             }
         }
-        verify(false) // The hosted smoke fixture uses the phone profile.
+        // Actual document navigation may legitimately reset the form or issue
+        // another request; do not assert the old draft after navigating Back.
+        eventually("Phone layout did not return after fixture resize") {
+            var narrow = false
+            instrumentation.runOnMainSync {
+                narrow = pane.visibility == View.GONE && button.visibility == View.VISIBLE &&
+                    pane.findViewById<View>(R.id.site_list) == null
+            }
+            narrow
+        }
+        waitHistoryPage(before, "home after restoring phone width", server.url, "/", "Home A", false)
     }
 
     private fun checkThemeContinuity(server: FixtureServer) {
