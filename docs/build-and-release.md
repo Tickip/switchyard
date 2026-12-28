@@ -4,6 +4,10 @@
 
 ## Build
 
+Edge-to-edge and Back migration is staged under the existing target SDK; see
+[device acceptance checklist](../tools/edge-back-checklist.md) before changing
+the target.
+
 Needs JDK 17 and the Android SDK (platform 35, build-tools 35.0.0).
 
 ```

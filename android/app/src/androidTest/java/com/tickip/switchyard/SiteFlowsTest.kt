@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.Base64
 import android.view.View
+import android.view.WindowInsets
 import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.TextView
@@ -182,6 +183,48 @@ class SiteFlowsTest {
         return result
     }
 
+    /** Check actual platform-dispatched insets without introducing another real service or test Activity. */
+    private fun checkEdgeInsets() {
+        if (Build.VERSION.SDK_INT < 30) return
+        eventually("Main content or movable switch control is outside the dispatched safe area") {
+            var correct = false
+            instrumentation.runOnMainSync {
+                val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                    .filterIsInstance<MainActivity>().singleOrNull() ?: return@runOnMainSync
+                val root = activity.findViewById<View>(R.id.main_root)
+                val content = activity.findViewById<View>(R.id.main_content)
+                val stage = activity.findViewById<View>(R.id.stage)
+                val button = activity.findViewById<View>(R.id.switch_button)
+                val fullscreen = activity.findViewById<View>(R.id.fullscreen_surface)
+                // Root insets are unconsumed; the normal child receives its
+                // safe area once and the fullscreen sibling remains unpadded.
+                val insets = root.rootWindowInsets ?: return@runOnMainSync
+                val bars = insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars())
+                val cutout = insets.getInsetsIgnoringVisibility(WindowInsets.Type.displayCutout())
+                val ime = insets.getInsets(WindowInsets.Type.ime())
+                val area = EdgeGeometry.content(EdgeSides(bars.left, bars.top, bars.right, bars.bottom),
+                    EdgeSides(cutout.left, cutout.top, cutout.right, cutout.bottom),
+                    EdgeSides(ime.left, ime.top, ime.right, ime.bottom))
+                val gesture = insets.getInsets(WindowInsets.Type.systemGestures())
+                val mandatory = insets.getInsets(WindowInsets.Type.mandatorySystemGestures())
+                val margin = EdgeGeometry.gestureMargins(
+                    EdgeSides(gesture.left, gesture.top, gesture.right, gesture.bottom),
+                    EdgeSides(mandatory.left, mandatory.top, mandatory.right, mandatory.bottom), area)
+                val baseMargin = activity.resources.getDimensionPixelSize(R.dimen.switch_button_margin)
+                val x = EdgeGeometry.track(stage.width - button.width, baseMargin, margin.left, margin.right)
+                val y = EdgeGeometry.track(stage.height - button.height, baseMargin, margin.top, margin.bottom)
+                correct = stage.width > 0 && stage.height > 0 && button.width > 0 && button.height > 0 &&
+                    content.paddingLeft == area.left && content.paddingTop == area.top &&
+                    content.paddingRight == area.right && content.paddingBottom == area.bottom &&
+                    fullscreen.paddingLeft == 0 && fullscreen.paddingTop == 0 &&
+                    fullscreen.paddingRight == 0 && fullscreen.paddingBottom == 0 &&
+                    button.x >= x.start - 1f && button.x <= x.end + 1f &&
+                    button.y >= y.start - 1f && button.y <= y.end + 1f
+            }
+            correct
+        }
+    }
+
     private fun evaluate(web: WebView, script: String): String? {
         val done = CountDownLatch(1)
         var answer: String? = null
@@ -190,6 +233,25 @@ class SiteFlowsTest {
         }
         assertTrue("Local fixture did not answer JavaScript", done.await(10, TimeUnit.SECONDS))
         return answer
+    }
+
+    /** A committed system Back goes through the live WebView history exactly once. */
+    private fun checkHistoryBack() {
+        val before = requireNotNull(themeSnapshot())
+        assertEquals("\"#edge-back-fixture\"", evaluate(before.web,
+            "history.pushState(null,'','#edge-back-fixture');location.hash;"))
+        eventually("Fixture history entry was not recorded") {
+            var ready = false
+            instrumentation.runOnMainSync { ready = before.web.canGoBack() &&
+                before.web.url?.endsWith("#edge-back-fixture") == true }
+            ready
+        }
+        device.pressBack()
+        eventually("System Back did not return to the original live document") {
+            val after = themeSnapshot()
+            after != null && after.activity === before.activity && after.web === before.web &&
+                evaluate(before.web, "location.hash") == "\"\""
+        }
     }
 
     private fun checkThemeContinuity(server: FixtureServer) {
@@ -258,7 +320,10 @@ class SiteFlowsTest {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     text("Home A")
                     eventually("First site loaded") { a.requests.any { it.path == "/" } }
+                    checkEdgeInsets()
+                    checkHistoryBack()
                     checkThemeContinuity(a)
+                    checkEdgeInsets()
 
                     pick(second)
                     text("Home B")

@@ -30,6 +30,7 @@ class SettingsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_settings)
+        EdgeWindow.attach(this, findViewById(R.id.settings_root))
         prefs = Prefs(this)
         findViewById<TextView>(R.id.version).text = getString(R.string.version, BuildConfig.VERSION_NAME)
         findViewById<Button>(R.id.export_list).setOnClickListener {

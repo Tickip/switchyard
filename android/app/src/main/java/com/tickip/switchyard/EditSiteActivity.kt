@@ -63,6 +63,7 @@ class EditSiteActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_edit)
+        EdgeWindow.attach(this, findViewById(R.id.edit_root))
         prefs = Prefs(this)
         // A new one has its id only once "check now" has saved it.
         val id = savedInstanceState?.getString(STATE_ID) ?: intent.getStringExtra(HomeScreen.EXTRA_SITE_ID)

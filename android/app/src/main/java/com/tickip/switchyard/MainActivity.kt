@@ -19,6 +19,8 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.WindowInsetsController
 import android.view.accessibility.AccessibilityNodeInfo
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebViewClient
@@ -107,6 +109,9 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     private var onScreen = false
     private var rebuildingChrome = false
     private lateinit var chromeConfig: Configuration
+    private var edgeWindow: EdgeWindow? = null
+    private var gestureMargins = EdgeSides.ZERO
+    private var removePlatformBack: (() -> Unit)? = null
 
     /** True while the first touch of a gesture is being passed around. */
     private var touchIsStarting = false
@@ -138,6 +143,10 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
             if (r - l != oldR - oldL || b - t != oldB - oldT) placeButton()
         }
         setUpSwipe()
+        edgeWindow = EdgeWindow.attach(this, findViewById(R.id.main_root), findViewById(R.id.main_content)) {
+            gestureMargins = it
+            if (stage.width > 0 && stage.height > 0) placeButton()
+        }
 
         // For an unavoidable Activity recreation, transfer history in memory. After process
         // death only each site's previously saved last address can be restored.
@@ -249,6 +258,10 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     @Suppress("DEPRECATION") // API 29 uses classic system UI flags.
     private fun updateWindowColours() {
         window.setBackgroundDrawable(ColorDrawable(getColor(R.color.bg)))
+        edgeWindow?.let {
+            it.refreshColours()
+            return
+        }
         window.statusBarColor = getColor(R.color.surface)
         window.navigationBarColor = getColor(R.color.bg)
         val light = resources.getBoolean(R.bool.light_bars)
@@ -313,6 +326,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     override fun onResume() {
         super.onResume()
         onScreen = true
+        registerPlatformBack()
         // Settings may have moved the button while this activity was paused.
         buttonAt = null
         if (stage.width > 0 && stage.height > 0) placeButton()
@@ -329,6 +343,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     override fun onPause() {
         onScreen = false
+        unregisterPlatformBack()
         fullscreen.hide()
         browserDialog?.dismiss()
         browserDialog = null
@@ -352,6 +367,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     private class Rebuilt(val pages: SavedPages<Bundle>, val background: List<String>)
 
     override fun onDestroy() {
+        unregisterPlatformBack()
         fullscreen.hide()
         updates?.onDestroy()
         if (Downloads.listener === this) Downloads.listener = null
@@ -385,15 +401,32 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         if (MemoryRule.shouldDrop(level, info.lowMemory)) recent.trimTo(1).forEach { drop(it) }
     }
 
-    @Deprecated("Activity back handling; targetSdk 34 still delivers it")
-    override fun onBackPressed() {
-        if (fullscreen.hide()) {
-            fullscreenEnded()
-            return
-        }
-        if (pageTools.closeFind()) return
-        // At the first page: put the app in the background instead of closing it.
-        if (shown?.goBack() != true) moveTaskToBack(true)
+    /** API 33+ commits Back through the platform dispatcher, with the same
+     * explicit root-background behavior as the legacy Activity callback. */
+    private fun registerPlatformBack() {
+        if (Build.VERSION.SDK_INT < 33 || removePlatformBack != null) return
+        val dispatcher = onBackInvokedDispatcher
+        val callback = OnBackInvokedCallback { if (onScreen) handleBack() }
+        dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
+        removePlatformBack = { dispatcher.unregisterOnBackInvokedCallback(callback) }
+    }
+
+    private fun unregisterPlatformBack() {
+        removePlatformBack?.invoke()
+        removePlatformBack = null
+    }
+
+    @Deprecated("Legacy Activity Back on API 29–32")
+    override fun onBackPressed() = handleBack()
+
+    private fun handleBack() {
+        BackOrder.invoke(
+            fullscreen = { fullscreen.hide().also { if (it) fullscreenEnded() } },
+            find = { pageTools.closeFind() },
+            history = { shown?.goBack() == true },
+            // Explicitly retain existing behavior for launcher/shortcut/share roots.
+            background = { moveTaskToBack(true) },
+        )
     }
 
     // ── showing sites ────────────────────────────────────────────────
@@ -1092,10 +1125,9 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
                     val dy = event.rawY - startY
                     if (!dragging && hypot(dx, dy) > slop) { dragging = true; view.isPressed = false }
                     if (dragging) {
-                        val margin = buttonMargin()
                         buttonAt = Pair(
-                            ButtonPlace.toShare(fromX + dx, stage.width - view.width, margin),
-                            ButtonPlace.toShare(fromY + dy, stage.height - view.height, margin),
+                            horizontalTrack(view.width).share(fromX + dx),
+                            verticalTrack(view.height).share(fromY + dy),
                         )
                         placeButton()
                     }
@@ -1137,9 +1169,15 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     private fun placeButton() {
         val (x, y) = buttonAt ?: Pair(prefs.buttonX, prefs.buttonY).also { buttonAt = it }
         val size = resources.getDimensionPixelSize(R.dimen.switch_button)
-        switchButton.x = ButtonPlace.toPixels(x, stage.width - size, buttonMargin())
-        switchButton.y = ButtonPlace.toPixels(y, stage.height - size, buttonMargin())
+        switchButton.x = horizontalTrack(size).pixels(x)
+        switchButton.y = verticalTrack(size).pixels(y)
     }
+
+    private fun horizontalTrack(size: Int) = EdgeGeometry.track(
+        stage.width - size, buttonMargin(), gestureMargins.left, gestureMargins.right)
+
+    private fun verticalTrack(size: Int) = EdgeGeometry.track(
+        stage.height - size, buttonMargin(), gestureMargins.top, gestureMargins.bottom)
 
     private fun buttonMargin() = resources.getDimensionPixelSize(R.dimen.switch_button_margin)
 }
