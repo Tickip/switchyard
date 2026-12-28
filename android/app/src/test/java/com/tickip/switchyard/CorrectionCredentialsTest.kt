@@ -18,6 +18,21 @@ class CorrectionCredentialsTest {
         assertEquals(logins.take(2), logins.filter { CorrectionCredentials.loginMatches(it.encode(), destination) })
     }
 
+    @Test fun reviewedCorrectionDoesNotSelectGlobalOrUnrelatedCleanup() {
+        val old = Site(oldId, "Alias", "http://[0:0:0:0:0:0:0:1]/", storage = "old-profile")
+        val corrected = old.copy(url = "http://[::1]/", storage = "fresh-profile")
+        val unrelated = Site("other", "Other", "https://example.invalid/", storage = "other-profile")
+        val plan = PostCorrectionCleanup.plan(old, listOf(corrected, unrelated))
+        assertFalse("Must not select generic LoginStore.forget, profile sweep or FeedKeys.keepOnly", plan.normalMaintenance)
+        assertEquals("old-profile", plan.retireProfile)
+        val stillShared = old.copy(id = "legacy-shared")
+        val shared = PostCorrectionCleanup.plan(old, listOf(corrected, stillShared, unrelated))
+        assertFalse(shared.normalMaintenance)
+        assertNull("Never retire another entry's profile", shared.retireProfile)
+        // Normal edits/deletes/imports retain their existing generic maintenance.
+        assertEquals(PostCorrectionCleanup(true, null), PostCorrectionCleanup.plan(null, listOf(unrelated)))
+    }
+
     private class FakeErase(val clearOkay: Boolean = true, val restoreOkay: Boolean = true) : CorrectionErase {
         var cleared = false
         var memoryCleared = false

@@ -47,7 +47,11 @@
   scheme, blocks correction. Unknown overlapping legacy identities are
   refused rather than guessing. Only scoped encrypted values are erased;
   no password is decoded, copied or moved, and no global WebView auth
-  database is cleared. Both erasures must durably commit first. A confirmed
+  database is cleared. Reviewed correction also skips routine unrelated
+  orphan/invalid credential sweeps: its exact obsolete source login may
+  remain inert under the old key until ordinary startup/list maintenance.
+  Only its now-unowned old profile is eligible for retirement; a profile
+  still referenced by another entry remains untouched. Both erasures must durably commit first. A confirmed
   list rollback may restore the encrypted snapshots at their original keys;
   an uncertain list write never restores destination credentials because the
   new identity may already be durable. A process interruption can therefore

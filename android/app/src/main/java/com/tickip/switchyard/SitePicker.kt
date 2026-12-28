@@ -471,12 +471,25 @@ object SiteChanges {
         } else prefs.sites = sites
         val persisted = prefs.sites
         closeBrowserTabs?.invoke(persisted.filter { it.externalBrowser || it.addressInactive }.mapTo(mutableSetOf()) { it.id })
-        val left = before.map { it.url } - persisted.map { it.url }.toSet()
-        if (left.isNotEmpty()) LoginStore(activity).forget { scope -> left.any { scope.isFor(it) } && persisted.none { scope.isFor(it.url) } }
-        Profiles.removeUnused(prefs)
+        val cleanup = PostCorrectionCleanup.plan(correcting.singleOrNull()?.let { previous.getValue(it.id) }, persisted)
+        if (cleanup.normalMaintenance) {
+            // Preserve the normal edit/import/delete maintenance behavior.
+            val left = before.map { it.url } - persisted.map { it.url }.toSet()
+            if (left.isNotEmpty()) LoginStore(activity).forget { scope -> left.any { scope.isFor(it) } && persisted.none { scope.isFor(it.url) } }
+            Profiles.removeUnused(prefs)
+        } else cleanup.retireProfile?.let { storage ->
+            // Corrected ID feed keys and destination HTTP login scopes were
+            // already erased durably before publication. Leave any old-source
+            // orphan encrypted under its obsolete scope for normal maintenance.
+            // Do not clear the global WebView auth DB or sweep other profiles.
+            val cleanupAllowed = storage !in prefs.protectedResetStorage
+            val retired = Profiles.retireStorage(storage, persisted, cleanupAllowed)
+            if (cleanupAllowed && retired != Profiles.Retirement.REQUESTED) android.widget.Toast.makeText(
+                activity, R.string.address_review_cleanup_pending, android.widget.Toast.LENGTH_LONG).show()
+        }
         // Do not delete image files after asynchronous preferences apply; cold startup reconciles.
         HomeScreen.listChanged(activity, persisted)
-        FeedKeys(activity).keepOnly(persisted)
+        if (cleanup.normalMaintenance) FeedKeys(activity).keepOnly(persisted)
         Alerts.listChanged(activity, persisted)
         WebNotes.listChanged(activity, persisted)
         return true

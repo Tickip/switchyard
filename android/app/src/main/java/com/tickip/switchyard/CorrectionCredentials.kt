@@ -86,3 +86,21 @@ internal class CorrectionErases(private val scopes: List<CorrectionErase>) {
 
     private fun attempt(operation: () -> Boolean) = try { operation() } catch (_: Exception) { false }
 }
+
+
+/**
+ * A reviewed correction already erased its exact stale destination grants.
+ * Do not fall through to normal list maintenance, which can clear the global
+ * WebView auth database and remove unrelated malformed/orphan credentials.
+ */
+internal data class PostCorrectionCleanup(val normalMaintenance: Boolean, val retireProfile: String?) {
+    companion object {
+        fun plan(oldCorrected: Site?, persisted: List<Site>): PostCorrectionCleanup {
+            if (oldCorrected == null) return PostCorrectionCleanup(true, null)
+            val oldStorage = oldCorrected.storage.takeIf { name ->
+                name.isNotEmpty() && persisted.none { it.storage == name }
+            }
+            return PostCorrectionCleanup(false, oldStorage)
+        }
+    }
+}
