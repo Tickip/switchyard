@@ -6,6 +6,7 @@
   with bidi/joiner checks. Existing ordinary ASCII entries do not change.
   On the JVM, Android API stubs cannot prove the platform IDNA algorithm;
   a round-trip fallback refuses potentially lossy Unicode mappings.
+  Actual Android runtime failures cannot downgrade to the legacy converter.
 - New IPv6 input is validated and serialized to the first longest zero run,
   lower-case hex, and canonical hex representation for embedded IPv4. No
   DNS is used for literal parsing. New IPv4 input must already be dotted
