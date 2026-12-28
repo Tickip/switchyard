@@ -76,9 +76,18 @@ class AddressParityTest {
                 assertTrue("Legacy endpoint must stay protected", actual in Address.protectedOrigins(raw))
             }
             for (raw in listOf("http://[::::]/", "http://[1:2]/", "http://0x100000000/",
-                "https://a\u200db.example/", "https://xn--.invalid/", "http://09/")) {
+                "https://xn--.invalid/", "http://09/")) {
                 assertNull(raw, browserOrigin(web, raw))
                 assertNull(raw, Address.normalize(raw))
+            }
+            // Android ICU deliberately enables contextual joiner validation.
+            // Chromium versions may accept this invalid joiner sequence; do not
+            // require identical rejection outside the accepted subset. Its
+            // explicit A-label must not bypass the same strict app check.
+            for (raw in listOf("https://a\u200db.example/", "https://xn--ab-m1t.example/")) {
+                browserOrigin(web, raw)?.let { assertEquals(raw, "https://xn--ab-m1t.example:443", it) }
+                assertNull("Context-invalid joiner refused: $raw", Address.normalize(raw))
+                assertFalse("Context-invalid authority unavailable: $raw", Address.safeNetworkUrl(raw))
             }
             // Strict subset intentionally refuses these even if the browser accepts them.
             for (raw in listOf("http://%65xample.invalid/", "http://user@example.invalid/",

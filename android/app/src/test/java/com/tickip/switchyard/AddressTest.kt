@@ -71,6 +71,10 @@ class AddressTest {
         assertFalse(Address.sameOrigin("https://fass.example/", "https://xn--fa-hia.example/"))
         assertNull(DomainName.conservativeAscii("fa\u00df.example"))
         assertNull(DomainName.conservativeAscii("a\u200db.example"))
+        // The JVM's fallback can reject raw joiners but cannot validate
+        // modern A-label context rules; AddressParityTest exercises actual ICU.
+        assertNull(Address.normalize("https://a\u200db.example/"))
+        assertFalse(Address.safeNetworkUrl("https://a\u200db.example/"))
     }
 
     @Test fun originIsSchemeHostAndPort() {
