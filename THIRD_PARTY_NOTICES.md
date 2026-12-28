@@ -1,15 +1,28 @@
 # Third-party notices
 
-The Switchyard Android app ships with these libraries.
+This records the application dependencies declared by the current Android build,
+with the known upstream licenses. Declared versions can differ from those
+selected by Gradle due to transitive dependency resolution. This is not yet a
+complete inventory of the packaged APK; see [dependency verification](tools/dependency-verification.md)
+for the release-runtime and artifact audit that is still required.
 
-## AndroidX SwipeRefreshLayout 1.1.0 and the AndroidX libraries it depends on (Apache License 2.0)
+## AndroidX SwipeRefreshLayout 1.1.0 (declared; Apache License 2.0)
 
 https://developer.android.com/jetpack/androidx/releases/swiperefreshlayout
 
 Copyright The Android Open Source Project. Licensed under the Apache License, Version 2.0:
 https://www.apache.org/licenses/LICENSE-2.0
 
-## AndroidX WebKit 1.14.0 (Apache License 2.0)
+## AndroidX Core 1.1.0 (declared; Apache License 2.0)
+
+https://developer.android.com/jetpack/androidx/releases/core
+
+Copyright The Android Open Source Project. Licensed under Apache License 2.0
+(link above). Core is declared explicitly for FileProvider in this app; its
+resolved version and the licenses of its transitive dependencies must be
+confirmed against the release runtime classpath.
+
+## AndroidX WebKit 1.14.0 (declared; Apache License 2.0)
 
 https://developer.android.com/jetpack/androidx/releases/webkit
 
@@ -38,6 +51,23 @@ the BSD 3-Clause license:
 > DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER
 > IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 > OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## Kotlin standard library (Apache License 2.0)
+
+The Kotlin Gradle plugin adds a standard-library dependency by default, using
+the plugin version (currently 2.0.21). The actual runtime version and any
+associated bundled notices need verification from the resolved release build.
+
+https://kotlinlang.org/docs/gradle-configure-project.html#dependency-on-the-standard-library
+
+https://github.com/JetBrains/kotlin/blob/v2.0.21/license/LICENSE.txt
+
+## Build and test dependencies
+
+The Android Gradle plugin and Kotlin Gradle plugin are build tools. JUnit 4,
+org.json and AndroidX Test runner, JUnit extension and UI Automator are declared
+on test-only configurations, not as production application dependencies. They
+are part of the build/test supply chain, not claimed to ship in the app APK.
 
 The Gradle wrapper files under `android/gradle/wrapper/` and `android/gradlew*` are from Gradle,
 also under the Apache License, Version 2.0 (https://gradle.org).
