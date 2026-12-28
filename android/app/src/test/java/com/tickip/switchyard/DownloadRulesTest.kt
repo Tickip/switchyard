@@ -19,6 +19,17 @@ class DownloadRulesTest {
         assertEquals(listOf("app"), gate.answer("app", false))
     }
 
+    @Test fun staleDialogDeclineDoesNotClearAnotherOffer() {
+        val gate = DownloadGate<String>()
+        val dropped = mutableListOf<String>()
+        assertEquals(Decision.ASK, gate.decide("stale", false, false, 0))
+        assertEquals(Decision.ASK, gate.decide("new", false, false, 1))
+        assertEquals(emptyList<String>(), gate.answerCurrent("stale", false, { it != "stale" }) { dropped += it })
+        assertEquals(listOf("stale"), dropped)
+        assertEquals("new", gate.next())
+        assertEquals(listOf("new"), gate.answerCurrent("new", true, { true }) { dropped += it })
+    }
+
     @Test fun progressPercent() {
         assertEquals(-1, DownloadRules.percent(10, -1))
         assertEquals(-1, DownloadRules.percent(10, 0))

@@ -23,6 +23,6 @@
 - Pinned the verified Gradle wrapper distribution checksum and documented dependency upgrade/verification and both distribution runtime audits. Full independently verified dependency metadata and upgrades remain pending ([#34](../../issues/34)).
 - Shortened the README into a quick start, with detailed usage/security and release guides ([#38](../../issues/38)); documented trusted HTTPS CA setup and limitations, leaving client-certificate authentication unimplemented ([#19](../../issues/19)).
 
-Validation status: device/emulator and physical backup/transfer checks remain outstanding; the repository's private vulnerability-reporting setting is separate from the committed #37 documentation. No APK has been released or signed.
+Validation status: device/emulator and physical backup/transfer checks remain outstanding; the repository's private vulnerability-reporting setting is separate from the committed #37 documentation. No production APK has been signed or published.
 
 Future releases use dated sections (for example, `## 0.4.3 - YYYY-MM-DD`); the release tool reads the matching section as release notes. Existing historical releases are not reconstructed.

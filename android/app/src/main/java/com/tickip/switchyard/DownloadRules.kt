@@ -141,6 +141,15 @@ class DownloadGate<T>(private val requireConfirmation: Boolean = false) {
     /** Expiry or navigation removes just this old offer, never another one. */
     fun discard(file: T): Boolean = waiting.remove(file)
 
+    /** A stale dialog cannot approve or reject another offer, even if it is still queued. */
+    fun answerCurrent(file: T, yes: Boolean, current: (T) -> Boolean, drop: (T) -> Unit): List<T> {
+        if (!current(file)) {
+            if (discard(file)) drop(file)
+            return emptyList()
+        }
+        return answer(file, yes)
+    }
+
     fun answer(file: T, yes: Boolean): List<T> {
         if (file !in waiting) return emptyList()
         if (yes) return if (waiting.remove(file)) listOf(file) else emptyList()

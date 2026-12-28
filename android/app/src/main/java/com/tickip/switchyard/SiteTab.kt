@@ -822,7 +822,8 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
 
     fun downloadAnswered(file: FileOffer, yes: Boolean) {
         if (!isCurrent()) return
-        downloads.answer(file, yes).forEach { if (yes && it.current()) it.start() else it.drop() }
+        downloads.answerCurrent(file, yes, { it.current() }, { it.drop() })
+            .forEach { if (yes && it.current()) it.start() else it.drop() }
     }
 
     /** Data addresses already contain their bytes, but still hold the exact page's consent. */
