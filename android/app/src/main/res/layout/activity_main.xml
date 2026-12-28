@@ -8,7 +8,22 @@
         android:id="@+id/main_content"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:orientation="vertical">
+        android:orientation="horizontal">
+
+        <!-- Stable native master pane; hidden below the inset-safe wide threshold. -->
+        <FrameLayout
+            android:id="@+id/sites_pane"
+            android:layout_width="320dp"
+            android:layout_height="match_parent"
+            android:background="@color/surface"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/detail_content"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:orientation="vertical">
 
         <!-- Native page controls occupy their own space; they never cover the draggable site switcher. -->
         <LinearLayout
@@ -103,6 +118,7 @@
             android:visibility="gone" />
 
         <include layout="@layout/channel_banner" />
+        </LinearLayout>
     </LinearLayout>
 
     <!-- The active WebView's custom view alone fills the window while in fullscreen. -->

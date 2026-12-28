@@ -76,7 +76,8 @@ verification where applicable. If it refuses an update, see the
 - **Keep your own site list.** Add addresses and names; group, search (from eight
   sites), reorder and pin shortcuts to the home screen.
 - **Switch without losing your place.** Open the movable round button to find
-  the current site and jump to another. The current page and up to three idle
+  the current site and jump to another. Wide windows (840dp or more after
+  insets) keep the same site list beside the current page instead. The current page and up to three idle
   hidden pages normally stay loaded; background sites and pending user work
   can stay loaded separately. When memory is short, idle hidden pages release
   their WebViews and return to their last saved page on reopening. Changing

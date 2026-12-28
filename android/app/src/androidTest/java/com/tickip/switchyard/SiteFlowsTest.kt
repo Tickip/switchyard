@@ -291,6 +291,69 @@ class SiteFlowsTest {
         waitPage("home after detail Back", start, "/", "Home A", false)
     }
 
+    /**
+     * Exercise the real measured-layout breakpoint without an emulator display
+     * override or a second Activity. Deliberately synthesize a content width,
+     * not a claim of actual tablet/foldable posture coverage.
+     */
+    private fun checkWideContinuity(server: FixtureServer) {
+        val before = requireNotNull(themeSnapshot())
+        val activity = before.activity
+        val content = activity.findViewById<View>(R.id.main_content)
+        val stage = activity.findViewById<View>(R.id.stage)
+        val pages = activity.findViewById<View>(R.id.pages)
+        val swipe = activity.findViewById<View>(R.id.swipe)
+        val pane = activity.findViewById<View>(R.id.sites_pane)
+        val button = activity.findViewById<View>(R.id.switch_button)
+        var originalWidth = 0
+        instrumentation.runOnMainSync { originalWidth = content.layoutParams.width }
+        assertEquals("\"wide fixture draft\"", evaluate(before.web,
+            "document.getElementById('theme_draft').value='wide fixture draft';document.getElementById('theme_draft').value;"))
+        val requests = server.requests.count { it.path == "/" }
+        fun resize(safeDp: Int) {
+            instrumentation.runOnMainSync {
+                content.layoutParams = content.layoutParams.apply {
+                    width = (safeDp * activity.resources.displayMetrics.density).toInt() +
+                        content.paddingLeft + content.paddingRight
+                }
+            }
+        }
+        fun verify(wide: Boolean) {
+            eventually("Measured wide breakpoint did not settle") {
+                var matched = false
+                instrumentation.runOnMainSync {
+                    matched = (pane.visibility == View.VISIBLE) == wide &&
+                        (button.visibility == View.GONE) == wide &&
+                        ((pane.findViewById<View>(R.id.site_list) != null) == wide) &&
+                        (!wide || pane.width > 0)
+                }
+                matched
+            }
+            val after = requireNotNull(themeSnapshot())
+            assertSame(activity, after.activity)
+            assertSame(before.web, after.web)
+            instrumentation.runOnMainSync {
+                assertSame(stage, activity.findViewById<View>(R.id.stage))
+                assertSame(pages, activity.findViewById<View>(R.id.pages))
+                assertSame(swipe, activity.findViewById<View>(R.id.swipe))
+                if (wide) assertNotNull(pane.findViewById<View>(R.id.site_list))
+            }
+            assertEquals("\"wide fixture draft\"", evaluate(after.web, "document.getElementById('theme_draft').value"))
+            assertEquals(requests, server.requests.count { it.path == "/" })
+        }
+        try {
+            resize(960)
+            verify(true)
+            resize(700)
+            verify(false)
+        } finally {
+            instrumentation.runOnMainSync {
+                content.layoutParams = content.layoutParams.apply { width = originalWidth }
+            }
+        }
+        verify(false) // The hosted smoke fixture uses the phone profile.
+    }
+
     private fun checkThemeContinuity(server: FixtureServer) {
         // The hosted smoke emulator is API 35; this public API changes only the test app's mode.
         if (Build.VERSION.SDK_INT < 31) return
@@ -360,6 +423,7 @@ class SiteFlowsTest {
                     checkEdgeInsets()
                     checkHistoryBack(a)
                     checkThemeContinuity(a)
+                    checkWideContinuity(a)
                     checkEdgeInsets()
 
                     pick(second)

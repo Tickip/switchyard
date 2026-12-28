@@ -561,3 +561,16 @@ the background check described above. The answer is JSON, 64 KB at most:
   confirmation. It never forwards the blob/data address.
 - After **Forget**, a site you are logged in to may stay open until the app is
   closed completely.
+
+### Wide windows and device checks
+
+When the measured content width reaches 840dp after system bars and cutouts,
+the Sites list stays beside the active page. Search, group, move, edit and add
+use the same native controls and saved list as on phones. On smaller widths
+the movable button opens the existing dialog. Changing layout width does not
+replace or reload the current WebView; fullscreen hides both regular panes.
+
+Device validation still needs tablets, split-screen, rotated phones, and
+foldables in different postures, including IME/search, font scaling, TalkBack,
+nested site dialogs and fullscreen. The breakpoint does not detect a hinge or
+claim support for separating fold features.

@@ -65,6 +65,11 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     private var collectingExport: SiteTab? = null
     private val completedDialogs by lazy { CompletedDownloadDialogs(this) }
 
+    private lateinit var content: View
+    private lateinit var sitesPane: FrameLayout
+    private var wide = false
+    private var panePointer = false
+
     private lateinit var stage: View
     private lateinit var swipe: SwipeRefreshLayout
     private lateinit var pages: FrameLayout
@@ -144,7 +149,12 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         fullscreen = FullscreenView(this, findViewById(R.id.main_content), findViewById(R.id.fullscreen_surface))
         updates = ChannelUpdates(this, prefs)
         downloadBar = Bar(findViewById(R.id.download_bar))
+        content = findViewById(R.id.main_content)
+        sitesPane = findViewById(R.id.sites_pane)
         bindNativeViews()
+        // Measured rectangle, not a device class. The inset listener may change
+        // padding without changing outer bounds, so inspect after global layout.
+        content.viewTreeObserver.addOnGlobalLayoutListener { updateWidePane() }
         stage.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
             if (r - l != oldR - oldL || b - t != oldB - oldT) placeButton()
         }
@@ -173,6 +183,21 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
             takeIntent(intent)
             if (prefs.sites.isEmpty()) edit(null)
         }
+    }
+
+    private fun updateWidePane() {
+        if (isFinishing || isDestroyed || rebuildingChrome || fullscreen.isShowing || content.width <= 0) return
+        val next = WideLayout.usesPane(content.width, content.paddingLeft, content.paddingRight,
+            resources.displayMetrics.density)
+        if (next == wide) return
+        wide = next
+        panePointer = false
+        shown?.revokeFullscreenAuthorization()
+        // A breakpoint change dismisses only native picker state; the detail
+        // stage, pages, swipe parent, and WebViews remain mounted in place.
+        picker.setPane(if (wide) sitesPane else null)
+        sitesPane.visibility = if (wide) View.VISIBLE else View.GONE
+        switchButton.visibility = if (wide) View.GONE else View.VISIBLE
     }
 
     private fun bindNativeViews() {
@@ -205,6 +230,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
             fullscreen.hide()
             pageTools.dismiss()
             picker.hide()
+            picker.setPane(null)
             links.hide()
             prompter.hide()
             positionDialog?.dismiss()
@@ -226,6 +252,13 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
             for (id in intArrayOf(R.id.page_toolbar, R.id.find_panel, R.id.download_bar,
                 R.id.progress, R.id.notice, R.id.switch_button)) replaceNativeView(fresh, id)
             bindNativeViews()
+            sitesPane.setBackgroundColor(getColor(R.color.surface))
+            // Density changes require a new native pane width and themed rows.
+            sitesPane.layoutParams = (sitesPane.layoutParams).apply {
+                width = (WideLayout.PANE_WIDTH_DP * resources.displayMetrics.density).toInt()
+            }
+            if (wide) picker.setPane(sitesPane)
+            switchButton.visibility = if (wide) View.GONE else View.VISIBLE
             pageTools.rebind()
             downloadBar.rebind(findViewById(R.id.download_bar))
             updates?.rebind { id -> replaceNativeView(fresh, id) }
@@ -241,6 +274,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         }
         // Restart only native prompt presentation, never the page/document.
         window.decorView.post {
+            updateWidePane()
             if (onScreen && hasWindowFocus()) {
                 shown?.let { tab -> askLogin(tab); askDownload(tab) }
                 tellAboutSharedStorage()
@@ -353,6 +387,8 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     override fun onPause() {
         onScreen = false
+        panePointer = false
+        if (wide) picker.hide()
         unregisterPlatformBack()
         links.hide()
         completedDialogs.dismiss()
@@ -394,6 +430,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         }
         downloadBar.cancelTimer()
         picker.hide()
+        picker.setPane(null)
         links.hide()
         prompter.hide()
         pageTools.dismiss()
@@ -516,6 +553,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     /** Brings the loaded sites in line with the list, then shows the one that should be on screen. */
     private fun catchUp() {
+        picker.refreshPane()
         val sites = prefs.sites
         var gone = false
         for ((id, tab) in tabs.toMap()) {
@@ -608,6 +646,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
             shown?.web?.visibility = View.GONE
             shown = null
             prefs.currentId = current.id
+            picker.refreshPane()
             forgetTab(current.id)
             dropped.remove(current.id)
             settle()
@@ -627,6 +666,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         }
         shown = tab
         prefs.currentId = site.id
+        picker.refreshPane()
         if (before !== tab) {
             links.hide()
             before?.web?.visibility = View.GONE
@@ -937,13 +977,14 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         shown?.takeIf { it.problem == null }?.web?.requestFocus()
         window.decorView.post {
             if (onScreen && hasWindowFocus() && !fullscreen.isShowing) {
+                updateWidePane()
                 shown?.let { tab -> askLogin(tab); askDownload(tab) }
             }
         }
     }
 
     override fun canAsk(tab: SiteTab) = onScreen && !isFinishing && !isDestroyed && hasWindowFocus() &&
-        !rebuildingChrome && shown === tab && tab.isCurrent() && !fullscreen.isShowing && !competingModal()
+        !panePointer && !picker.blocksPagePrompts && !rebuildingChrome && shown === tab && tab.isCurrent() && !fullscreen.isShowing && !competingModal()
 
     override fun askToOpen(tab: SiteTab, siteId: String?, uri: Uri) {
         val url = uri.toString()
@@ -1057,6 +1098,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     /** The screen is free again, whatever box was in front of it: on to what else waits for an answer. */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) panePointer = false
         val tab = shown
         if (!hasFocus || tab == null) return
         askLogin(tab)
@@ -1206,7 +1248,11 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         }
     }
 
-    override fun pick(site: Site) = open(site)
+    override fun pick(site: Site) {
+        open(site)
+        // The same-site row does not reload or manufacture a new visit.
+        shown?.takeIf { it.problem == null }?.web?.requestFocus()
+    }
 
     override fun startPage(site: Site) = open(site, site.url)
 
@@ -1223,7 +1269,25 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         touchIsStarting = event.actionMasked == MotionEvent.ACTION_DOWN
-        return super.dispatchTouchEvent(event).also { touchIsStarting = false }
+        if (touchIsStarting) panePointer = false
+        if (touchIsStarting && wide && sitesPane.isShown) {
+            val location = IntArray(2)
+            sitesPane.getLocationOnScreen(location)
+            val bounds = android.graphics.Rect(location[0], location[1],
+                location[0] + sitesPane.width, location[1] + sitesPane.height)
+            if (bounds.contains(event.rawX.toInt(), event.rawY.toInt())) {
+                panePointer = true
+                shown?.revokeFullscreenAuthorization()
+            }
+        }
+        return super.dispatchTouchEvent(event).also {
+            touchIsStarting = false
+            if (panePointer && (event.actionMasked == MotionEvent.ACTION_UP ||
+                    event.actionMasked == MotionEvent.ACTION_CANCEL)) {
+                panePointer = false
+                pickerClosed()
+            }
+        }
     }
 
     private fun setUpSwipe() {
@@ -1298,7 +1362,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     }
 
     private fun showButtonPosition(): Boolean {
-        if (isFinishing || isDestroyed || positionDialog?.isShowing == true || picker.isUp ||
+        if (wide || isFinishing || isDestroyed || positionDialog?.isShowing == true || picker.isUp ||
             links.isUp || prompter.isUp || appNotice?.isShowing == true) return false
         pageTools.dismiss()
         positionDialog = ButtonPositionDialog.show(this, prefs) {

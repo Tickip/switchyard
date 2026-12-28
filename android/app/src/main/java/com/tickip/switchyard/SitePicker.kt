@@ -11,6 +11,9 @@ import android.view.DragEvent
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.ListView
@@ -37,11 +40,95 @@ class SitePicker(private val activity: Activity, private val prefs: Prefs, priva
 
     private var dialog: AlertDialog? = null
     private var secondary: AlertDialog? = null
-    val isUp: Boolean get() = dialog?.isShowing == true || secondary?.isShowing == true
+    private var popup: PopupMenu? = null
+    private var pane: FrameLayout? = null
+    private var paneRows: Rows? = null
+    private var paneSearch: EditText? = null
+    val isUp: Boolean get() = dialog?.isShowing == true || secondary?.isShowing == true || popup != null
+    val blocksPagePrompts: Boolean get() = isUp || paneSearch?.hasFocus() == true || paneRows?.dragging == true
+
+    /** Rebinding native controls never touches the detail hierarchy. */
+    fun setPane(host: FrameLayout?) {
+        if (pane === host) return
+        hide()
+        pane?.removeAllViews()
+        paneRows = null
+        paneSearch = null
+        pane = host
+        if (host == null) return
+        val body = activity.layoutInflater.inflate(R.layout.dialog_sites, host, false) as LinearLayout
+        val list = body.findViewById<ListView>(R.id.site_list)
+        list.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        body.findViewById<View>(R.id.sites_empty).layoutParams =
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        val header = TextView(activity).apply {
+            text = activity.getString(R.string.sites_title)
+            textSize = 20f
+            setTypeface(typeface, Typeface.BOLD)
+            val pad = (16 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad, pad, pad)
+            setTextColor(activity.getColor(R.color.text))
+            isAccessibilityHeading = true
+        }
+        body.addView(header, 0)
+        fun button(label: Int, act: () -> Unit) = Button(activity).apply {
+            setText(label)
+            minHeight = (48 * resources.displayMetrics.density).toInt()
+            setOnClickListener { hide(); act() }
+        }
+        val controls = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        controls.addView(button(R.string.add_site) { actions.edit(null) })
+        val footer = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+        footer.addView(button(R.string.settings_title) { actions.settings() },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        footer.addView(button(R.string.reload_page) { actions.reloadPage() },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        controls.addView(footer)
+        body.addView(controls)
+        paneRows = bindRows(body)
+        paneSearch = body.findViewById<EditText>(R.id.site_search).also { search ->
+            search.setOnFocusChangeListener { _, focused ->
+                if (!focused) actions.pickerClosed()
+            }
+        }
+        host.addView(body, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        refreshPane()
+    }
+
+    fun refreshPane() { paneRows?.refresh() }
 
     fun show() {
         if (isUp || activity.isFinishing) return
+        pane?.let { it.findViewById<ListView>(R.id.site_list).requestFocus(); return }
         val body = activity.layoutInflater.inflate(R.layout.dialog_sites, null)
+        val rows = bindRows(body)
+        val builder = AlertDialog.Builder(activity)
+            .setTitle(if (rows.isEmpty) R.string.no_sites_title else R.string.sites_title)
+            .setView(body)
+            .setPositiveButton(R.string.add_site) { _, _ -> actions.edit(null) }
+            .setNeutralButton(R.string.settings_title) { _, _ -> actions.settings() }
+        if (!rows.isEmpty) builder.setNegativeButton(R.string.reload_page) { _, _ -> actions.reloadPage() }
+        val box = builder.create()
+        box.setOnDismissListener {
+            rows.endDrag()
+            if (dialog === box) {
+                dialog = null
+                popup?.dismiss()
+                popup = null
+                secondary?.dismiss()
+                secondary = null
+            }
+            if (!isUp) actions.pickerClosed()
+        }
+        dialog = box
+        box.show()
+        box.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        body.requestFocus()
+        rows.refresh()
+    }
+
+    private fun bindRows(body: View): Rows {
         val list = body.findViewById<ListView>(R.id.site_list)
         val search = body.findViewById<EditText>(R.id.site_search)
         val groups = body.findViewById<Button>(R.id.group_filter)
@@ -58,31 +145,18 @@ class SitePicker(private val activity: Activity, private val prefs: Prefs, priva
             override fun afterTextChanged(s: Editable?) = Unit
         })
         groups.setOnClickListener { rows.chooseGroup() }
-        val builder = AlertDialog.Builder(activity)
-            .setTitle(if (rows.isEmpty) R.string.no_sites_title else R.string.sites_title)
-            .setView(body)
-            .setPositiveButton(R.string.add_site) { _, _ -> actions.edit(null) }
-            .setNeutralButton(R.string.settings_title) { _, _ -> actions.settings() }
-        if (!rows.isEmpty) builder.setNegativeButton(R.string.reload_page) { _, _ -> actions.reloadPage() }
-        val box = builder.create()
-        box.setOnDismissListener {
-            rows.endDrag()
-            if (dialog === box) {
-                dialog = null
-                secondary?.dismiss()
-                secondary = null
-            }
-            if (!isUp) actions.pickerClosed()
-        }
-        dialog = box
-        box.show()
-        box.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or
-            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        body.requestFocus()
-        rows.refresh()
+        return rows
     }
 
     fun hide() {
+        popup?.dismiss()
+        popup = null
+        paneRows?.endDrag()
+        paneSearch?.takeIf { it.hasFocus() }?.let {
+            activity.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(it.windowToken, 0)
+            pane?.getChildAt(0)?.requestFocus()
+            it.clearFocus()
+        }
         secondary?.dismiss()
         secondary = null
         dialog?.dismiss()
@@ -92,7 +166,12 @@ class SitePicker(private val activity: Activity, private val prefs: Prefs, priva
     private fun showSecondary(builder: AlertDialog.Builder): AlertDialog {
         secondary?.dismiss()
         val box = builder.create()
-        box.setOnDismissListener { if (secondary === box) secondary = null }
+        box.setOnDismissListener {
+            if (secondary === box) {
+                secondary = null
+                actions.pickerClosed()
+            }
+        }
         secondary = box
         box.show()
         return box
@@ -120,13 +199,14 @@ class SitePicker(private val activity: Activity, private val prefs: Prefs, priva
 
         private val edgeScroll = object : Runnable {
             override fun run() {
-                if (drag == null || edge == 0 || !isUp) return
+                if (drag == null || edge == 0 || (!isUp && paneRows !== this@Rows)) return
                 list.scrollListBy(edge * (12 * dp).toInt().coerceAtLeast(1))
                 markTarget()
                 list.postDelayed(this, 50)
             }
         }
 
+        val dragging get() = drag != null
         private val canReorder get() = query.isBlank() && group == null && sites.size > 1
         private val isFiltered get() = query.isNotBlank() || group != null
 
@@ -158,6 +238,8 @@ class SitePicker(private val activity: Activity, private val prefs: Prefs, priva
             }
             filterNote.visibility = if (isFiltered && all.size > 1) View.VISIBLE else View.GONE
             notifyDataSetChanged()
+            if (paneRows === this) paneSearch?.visibility =
+                if (all.size >= 8 || query.isNotBlank()) View.VISIBLE else View.GONE
         }
 
         fun chooseGroup() {
@@ -232,7 +314,19 @@ class SitePicker(private val activity: Activity, private val prefs: Prefs, priva
             actions.pick(latest)
         }
 
-        private fun menu(anchor: View, site: Site) = PopupMenu(activity, anchor).apply {
+        private fun showPopup(menu: PopupMenu) {
+            popup?.dismiss()
+            popup = menu
+            menu.setOnDismissListener {
+                if (popup === menu) {
+                    popup = null
+                    actions.pickerClosed()
+                }
+            }
+            menu.show()
+        }
+
+        private fun menu(anchor: View, site: Site) = showPopup(PopupMenu(activity, anchor).apply {
             fun item(title: Int, act: () -> Unit) =
                 menu.add(Menu.NONE, Menu.NONE, Menu.NONE, title).setOnMenuItemClickListener { act(); true }
             item(R.string.start_page) { hide(); actions.startPage(site) }
@@ -241,11 +335,11 @@ class SitePicker(private val activity: Activity, private val prefs: Prefs, priva
             item(R.string.add_to_home) { prefs.site(site.id)?.let { HomeScreen.add(activity, it) } }
             addMoveItems(menu, site)
             item(R.string.delete_site) { hide(); actions.delete(site) }
-        }.show()
+        })
 
-        private fun moveMenu(anchor: View, site: Site) = PopupMenu(activity, anchor).apply {
+        private fun moveMenu(anchor: View, site: Site) = showPopup(PopupMenu(activity, anchor).apply {
             addMoveItems(menu, site)
-        }.show()
+        })
 
         private fun addMoveItems(menu: Menu, site: Site) {
             if (!canReorder) return
@@ -385,8 +479,10 @@ class SitePicker(private val activity: Activity, private val prefs: Prefs, priva
         fun endDrag() {
             list.removeCallbacks(edgeScroll)
             edge = 0
+            val wasDragging = drag != null
             drag = null
             highlight(null)
+            if (wasDragging) actions.pickerClosed()
         }
     }
 
