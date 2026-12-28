@@ -94,6 +94,13 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     var loading = -1
         private set
 
+    private var pageFinished = false
+    /** Distinguishes new documents even when reloading the same address. */
+    var pageToolsGeneration = 0L
+        private set
+    /** Printing needs a loaded document, not just progress at 100. */
+    val pageToolsReady: Boolean get() = pageFinished && loading < 0 && problem == null && !closed
+
     /** Requests waiting for the username and password box; it is only shown while this site is on screen. */
     val popupLogins = LoginQueue<HttpAuthHandler>()
 
@@ -216,7 +223,11 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     private fun held(url: String): Boolean = site.needsHttpYes.also { if (it) fail(Problem.NotSecure(url)) }
 
     private fun startAfresh(loads: Boolean = false, byPage: Boolean = false) {
-        if (loads) loading = 0
+        if (loads) {
+            pageToolsGeneration++
+            pageFinished = false
+            loading = 0
+        }
         guard.reset()
         if (!byPage) {
             gate.onAppLoad()
@@ -380,12 +391,15 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             popupLogins.newPage()
+            pageToolsGeneration++
+            pageFinished = false
             loading = 0
             host.onTabChanged(this@SiteTab)
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
             settled(url)
+            if (Address.samePage(url, web.url)) pageFinished = true
             loading = -1
             host.onTabChanged(this@SiteTab)
         }
@@ -397,6 +411,8 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
                 downloads.onNewPage()
             }
             settled(url)
+            // A fragment or SPA history change also invalidates an open page menu.
+            host.onTabChanged(this@SiteTab)
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {

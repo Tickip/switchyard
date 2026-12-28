@@ -1,0 +1,274 @@
+package com.tickip.switchyard
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
+import android.os.PersistableBundle
+import android.print.PageRange
+import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
+import android.print.PrintManager
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.TextView
+import android.widget.Toast
+
+/** Native controls for the visible, loaded page. No web script can invoke these actions. */
+class PageTools(
+    private val activity: Activity,
+    private val current: () -> SiteTab?,
+    private val openOutside: (Uri) -> Unit,
+) {
+    private data class Page(val tab: SiteTab, val address: PageAddress, val generation: Long)
+
+    private val toolbar = activity.findViewById<View>(R.id.page_toolbar)
+    private val name = activity.findViewById<TextView>(R.id.page_site_name)
+    private val menuButton = activity.findViewById<View>(R.id.page_menu)
+    private val panel = activity.findViewById<View>(R.id.find_panel)
+    private val query = panel.findViewById<EditText>(R.id.find_query)
+    private val count = panel.findViewById<TextView>(R.id.find_count)
+    private val previous = panel.findViewById<View>(R.id.find_previous)
+    private val next = panel.findViewById<View>(R.id.find_next)
+    private val input = activity.getSystemService(InputMethodManager::class.java)
+    private var menu: AlertDialog? = null
+    private var menuPage: Page? = null
+    private var findPage: Page? = null
+    private var printToken: Any? = null
+    private var printPage: Page? = null
+    private var printAdapter: PrintDocumentAdapter? = null
+
+    val isMenuUp: Boolean get() = menu?.isShowing == true
+
+    init {
+        menuButton.setOnClickListener { showMenu() }
+        panel.findViewById<View>(R.id.find_close).setOnClickListener { closeFind() }
+        previous.setOnClickListener { moveMatch(false) }
+        next.setOnClickListener { moveMatch(true) }
+        query.setOnEditorActionListener { _, action, _ ->
+            if (action != EditorInfo.IME_ACTION_SEARCH) false
+            else {
+                input?.hideSoftInputFromWindow(query.windowToken, 0)
+                true
+            }
+        }
+        query.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = search(s?.toString().orEmpty())
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+    }
+
+    private fun snapshot(): Page? {
+        val tab = current()?.takeIf { it.pageToolsReady } ?: return null
+        return Page(tab, PageAddress.from(tab.web.url, tab.site.url) ?: return null, tab.pageToolsGeneration)
+    }
+
+    fun update() {
+        val tab = current()
+        val page = snapshot()
+        toolbar.visibility = if (tab == null) View.GONE else View.VISIBLE
+        name.text = tab?.site?.name.orEmpty()
+        menuButton.isEnabled = page != null
+        if (menuPage != null && menuPage != page) dismissMenu()
+        if (findPage != null && findPage != page) closeFind()
+        if (printPage != page) printPage = null
+    }
+
+    fun dismissMenu() {
+        menuPage = null
+        menu?.dismiss()
+        menu = null
+    }
+
+    fun dismiss() {
+        dismissMenu()
+        closeFind()
+    }
+
+    private fun showMenu() {
+        if (activity.isFinishing || isMenuUp) return
+        val page = snapshot() ?: return
+        val view = activity.layoutInflater.inflate(R.layout.dialog_page_tools, null)
+        view.findViewById<TextView>(R.id.page_url).text = page.address.url
+        view.findViewById<View>(R.id.page_other_address).visibility =
+            if (page.address.otherOrigin) View.VISIBLE else View.GONE
+        menuPage = page
+        val box = AlertDialog.Builder(activity)
+            .setTitle(R.string.page_tools)
+            .setView(view)
+            .setNegativeButton(R.string.close, null)
+            .create()
+        box.setOnDismissListener {
+            if (menu === box) { menu = null; menuPage = null }
+        }
+        menu = box
+
+        fun action(id: Int, run: () -> Unit) {
+            view.findViewById<View>(id).setOnClickListener {
+                val stillCurrent = (snapshot() == page)
+                dismissMenu()
+                if (stillCurrent) run() else say(R.string.page_address_changed)
+            }
+        }
+        action(R.id.page_copy) { copy(page.address.url) }
+        action(R.id.page_share) { share(page.address.url) }
+        action(R.id.page_browser) { openOutside(Uri.parse(page.address.url)) }
+        action(R.id.page_find) { startFind(page) }
+        action(R.id.page_print) { print(page) }
+        box.show()
+    }
+
+    private fun copy(url: String) {
+        val clipboard = activity.getSystemService(ClipboardManager::class.java) ?: return
+        val clip = ClipData.newPlainText(activity.getString(R.string.address_label), url)
+        // Query strings and fragments can contain tokens. Don't show a system clipboard preview.
+        clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+        clipboard.setPrimaryClip(clip)
+        if (Build.VERSION.SDK_INT < 33) say(R.string.page_copied)
+    }
+
+    private fun share(url: String) {
+        val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
+        try {
+            activity.startActivity(Intent.createChooser(share, activity.getString(R.string.page_share)))
+        } catch (_: ActivityNotFoundException) {
+            say(R.string.page_share_failed)
+        } catch (_: SecurityException) {
+            say(R.string.page_share_failed)
+        }
+    }
+
+    private fun startFind(page: Page) {
+        closeFind()
+        if (snapshot() != page) return
+        findPage = page
+        panel.visibility = View.VISIBLE
+        previous.isEnabled = false
+        next.isEnabled = false
+        count.text = ""
+        query.requestFocus()
+        query.post { if (findPage == page) input?.showSoftInput(query, InputMethodManager.SHOW_IMPLICIT) }
+    }
+
+    private fun search(text: String) {
+        val page = findPage ?: return
+        if (snapshot() != page) { closeFind(); return }
+        val web = page.tab.web
+        web.setFindListener(null)
+        web.clearMatches()
+        previous.isEnabled = false
+        next.isEnabled = false
+        if (text.isEmpty()) { count.text = ""; return }
+        count.setText(R.string.page_find_searching)
+        web.setFindListener { active, matches, done ->
+            if (findPage == page && query.text.toString() == text && snapshot() == page && done) {
+                count.text = if (matches == 0) activity.getString(R.string.page_find_none)
+                    else activity.getString(R.string.page_find_count, active + 1, matches)
+                previous.isEnabled = matches > 0
+                next.isEnabled = matches > 0
+            }
+        }
+        web.findAllAsync(text)
+    }
+
+    private fun moveMatch(forward: Boolean) {
+        val page = findPage ?: return
+        if (snapshot() != page) { closeFind(); return }
+        input?.hideSoftInputFromWindow(query.windowToken, 0)
+        page.tab.web.findNext(forward)
+    }
+
+    /** A crashed WebView must not receive any further find API calls. */
+    fun dismissDeadPage() {
+        dismissMenu()
+        closeFind(clearWeb = false)
+        printPage = null
+    }
+
+    fun closeFind(clearWeb: Boolean = true): Boolean {
+        val page = findPage ?: return false
+        findPage = null
+        if (clearWeb) {
+            page.tab.web.setFindListener(null)
+            page.tab.web.clearMatches()
+        }
+        query.setText("")
+        count.text = ""
+        input?.hideSoftInputFromWindow(query.windowToken, 0)
+        query.clearFocus()
+        panel.visibility = View.GONE
+        if (clearWeb && current() === page.tab) page.tab.web.requestFocus()
+        return true
+    }
+
+    /** Use the same loaded WebView, including the user's signed-in session and current form.
+     * Do not load a second copy of the URL, or inject a window.print bridge into a website.
+     * Abort a preview if navigation or a site switch invalidates the selected document. */
+    private fun print(page: Page) {
+        closeFind()
+        if (snapshot() != page) { say(R.string.page_address_changed); return }
+        if (printToken != null) { say(R.string.page_print_busy); return }
+        val manager = activity.getSystemService(PrintManager::class.java) ?: return say(R.string.page_print_failed)
+        val jobName = activity.getString(R.string.page_print_name)
+        val token = Any()
+        printToken = token
+        printPage = page
+        fun valid() = printPage == page && snapshot() == page
+        try {
+            val delegate = page.tab.web.createPrintDocumentAdapter(jobName)
+            val adapter = object : PrintDocumentAdapter() {
+                override fun onStart() = delegate.onStart()
+                override fun onLayout(old: PrintAttributes?, new: PrintAttributes, signal: CancellationSignal,
+                                      result: LayoutResultCallback, extras: Bundle?) {
+                    when {
+                        signal.isCanceled -> result.onLayoutCancelled()
+                        !valid() -> result.onLayoutFailed(activity.getString(R.string.page_address_changed))
+                        else -> delegate.onLayout(old, new, signal, result, extras)
+                    }
+                }
+
+                override fun onWrite(pages: Array<out PageRange>, destination: ParcelFileDescriptor,
+                                     signal: CancellationSignal, result: WriteResultCallback) {
+                    if (valid() && !signal.isCanceled) delegate.onWrite(pages, destination, signal, result)
+                    else {
+                        runCatching { destination.close() }
+                        if (signal.isCanceled) result.onWriteCancelled()
+                        else result.onWriteFailed(activity.getString(R.string.page_address_changed))
+                    }
+                }
+
+                override fun onFinish() {
+                    try { delegate.onFinish() } finally {
+                        if (printToken === token) { printToken = null; printPage = null; printAdapter = null }
+                    }
+                }
+            }
+            printAdapter = adapter // Retain the adapter while Android renders the print preview.
+            if (manager.print(jobName, adapter, PrintAttributes.Builder().build()) == null) {
+                printToken = null
+                printPage = null
+                printAdapter = null
+                say(R.string.page_print_failed)
+            }
+        } catch (_: RuntimeException) {
+            printToken = null
+            printPage = null
+            printAdapter = null
+            say(R.string.page_print_failed)
+        }
+    }
+
+    private fun say(message: Int) = Toast.makeText(activity, message, Toast.LENGTH_SHORT).show()
+}

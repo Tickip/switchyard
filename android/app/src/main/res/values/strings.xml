@@ -28,6 +28,29 @@
     <string name="site_gone">That site is no longer in Switchyard</string>
     <string name="home_not_supported">Your home screen doesn\'t accept icons from apps</string>
 
+    <!-- Page tools, using the current loaded document only. -->
+    <string name="page_tools">Page tools</string>
+    <string name="page_address_other">Not on this site’s usual address</string>
+    <string name="page_address_privacy">An address can contain private information. Review it before copying, sharing or opening it outside Switchyard.</string>
+    <string name="page_address_changed">The page changed. Open Page tools again.</string>
+    <string name="page_copy">Copy address</string>
+    <string name="page_copied">Address copied</string>
+    <string name="page_share">Share address</string>
+    <string name="page_share_failed">No app can share this address</string>
+    <string name="page_browser">Open in browser</string>
+    <string name="page_find">Find in page</string>
+    <string name="page_find_hint">Find text on this page</string>
+    <string name="page_find_previous">Previous match</string>
+    <string name="page_find_next">Next match</string>
+    <string name="page_find_close">Close find</string>
+    <string name="page_find_searching">Searching…</string>
+    <string name="page_find_count">%1$d of %2$d</string>
+    <string name="page_find_none">No matches</string>
+    <string name="page_print">Print or save as PDF</string>
+    <string name="page_print_name">Switchyard page</string>
+    <string name="page_print_failed">Android couldn’t print this page.</string>
+    <string name="page_print_busy">Finish the current print preview first.</string>
+
     <!-- Adding and editing a site -->
     <string name="first_run">Add your first website to start. You can add more later with the round button.</string>
     <string name="name_label">Name</string>
