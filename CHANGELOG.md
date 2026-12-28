@@ -13,7 +13,7 @@
 - Added deliberate reset of a dedicated site's saved profile (including shared entries), fail-closed stale callback checks and a document-bound file chooser (#21).
 - Prepared an optional F-Droid build without the built-in updater or installer and with confirmation for every website download. Eligibility review, scanner, screenshots and submission remain outstanding (#40).
 - Prepared version-specific release archives with verified compatibility updates, a keyless offline preflight, and synthetic failure/concurrent-writer tests; no real publication was performed (#35).
-- Added read-only GitHub checks and a local-server Android WebView smoke fixture (#33). Hosted CI setup was repaired after its first attempt failed to locate the SDK; device smoke status remains to be verified.
+- Added read-only GitHub checks and a local-server Android WebView smoke fixture (#33). Hosted CI setup was repaired after its first attempt failed to locate the SDK; the third integration passed the API 35 theme/browser smoke ([run 52214993633](../../actions/runs/52214993633)). Physical device checks remain.
 
 - Kept loaded WebViews, current documents and native feature owners through live theme/text/locale changes; native controls rebind and transient prompts are dismissed ([#20](../../issues/20)).
 - Added Spanish resources for both distributions, Android app-language selection, display-only bidirectional text isolation and translation checks; fluent review and physical RTL/pseudolocale UI checks remain ([#39](../../issues/39)).
@@ -30,6 +30,9 @@
 - Recorded both exact offline release runtime dependency graphs, licenses and cache scope; full independently trusted artifact verification and packaged notice audit remain pending ([#34](../../issues/34)).
 - Prepared an explicitly opted-in synthetic README screenshot capture on the existing isolated hosted emulator, with mandatory tests retained before capture and short-lived reviewed-candidate artifacts. No screenshots are included yet ([#38](../../issues/38)).
 
-Validation status: device/emulator and physical backup/transfer checks remain outstanding; the repository's private vulnerability-reporting setting is separate from the committed #37 documentation. No production APK has been signed or published.
+- Added strict canonical address validation, quarantined ambiguous legacy identities and explicit durable correction with a fresh isolated profile and separately re-entered credentials. No automatic identity or cookie migration; browser URL parity fixtures are included, with device verification pending ([#32](../../issues/32)).
+- Added an optional persistent site pane on wide layouts (840dp minimum), preserving loaded pages, keyboard and Back navigation, and responsive single-pane behavior on smaller windows. Physical tablet/foldable checks remain ([#30](../../issues/30)).
+
+Validation status: the fourth integration passed 565 local tests across both distributions (288/277); its hosted run is pending. Fifth integration emulator/parity and physical device/backup/transfer checks remain outstanding; the repository's private vulnerability-reporting setting is separate from the committed #37 documentation. No production APK has been signed or published.
 
 Future releases use dated sections (for example, `## 0.4.3 - YYYY-MM-DD`); the release tool reads the matching section as release notes. Existing historical releases are not reconstructed.
