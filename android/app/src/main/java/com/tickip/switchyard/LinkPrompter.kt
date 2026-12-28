@@ -50,6 +50,7 @@ class LinkPrompter(private val activity: Activity) {
                 .setOnCancelListener { answer(false) },
         )
         dialog?.holdYes()
+        dialog?.getButton(AlertDialog.BUTTON_POSITIVE)?.filterTouchesWhenObscured = true
     }
 
     private fun show(box: AlertDialog.Builder, closed: () -> Unit = {}) {

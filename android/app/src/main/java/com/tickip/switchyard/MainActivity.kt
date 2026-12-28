@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.drawable.ColorDrawable
@@ -951,6 +952,36 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
             // Another app could answer with this app's own private files; only real picks go to the site.
             val safe = uris.filter { it.scheme == "content" && it.authority?.startsWith(packageName) != true }
             safe.toTypedArray().takeIf { it.isNotEmpty() }
+        }
+    }
+
+    override fun contextMenu(tab: SiteTab, target: ContextTarget): Boolean =
+        canAsk(tab) && hasWindowFocus() && tab.problem == null && pageTools.showContext(tab, target)
+
+    override fun downloadPicture(tab: SiteTab, picture: ContextTarget.Picture, stamp: ContextStamp, share: Boolean) {
+        if (!onScreen || shown !== tab || tab.contextStamp() != stamp) return
+        Downloads.startPicture(this, tab.site, picture, tab.web.settings.userAgentString) { uri ->
+            if (!share) return@startPicture
+            // The download is already saved to Downloads. Never send it to
+            // an app if the original document/foreground visit is gone.
+            if (isFinishing || isDestroyed || !hasWindowFocus() || !canAsk(tab) || tab.contextStamp() != stamp) {
+                Toast.makeText(applicationContext, R.string.picture_saved_not_shared, Toast.LENGTH_LONG).show()
+                return@startPicture
+            }
+            // Only the URI returned by our completed MediaStore write, not a
+            // website-supplied content URI or access to its private session.
+            try {
+                val intent = Intent(Intent.ACTION_SEND)
+                    .setType(picture.kind.mime)
+                    .putExtra(Intent.EXTRA_STREAM, uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                intent.clipData = ClipData.newUri(contentResolver, "Picture", uri)
+                startActivity(Intent.createChooser(intent, getString(R.string.context_share_image)))
+            } catch (_: ActivityNotFoundException) {
+                Toast.makeText(this, R.string.picture_saved_not_shared, Toast.LENGTH_LONG).show()
+            } catch (_: SecurityException) {
+                Toast.makeText(this, R.string.picture_saved_not_shared, Toast.LENGTH_LONG).show()
+            }
         }
     }
 

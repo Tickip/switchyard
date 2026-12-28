@@ -121,11 +121,11 @@ class DownloadGate<T>(private val requireConfirmation: Boolean = false) {
     }
 
     /** [shown]: the site is on screen. After [Decision.ASK] the file waits for [answer]. */
-    fun decide(file: T, installable: Boolean, shown: Boolean, now: Long): Decision {
+    fun decide(file: T, installable: Boolean, shown: Boolean, now: Long, forceAsk: Boolean = false): Decision {
         val tapped = shown && tapAt?.let { now - it <= TAP_MS } == true
         if (tapped) tapAt = null
         return when {
-            tapped && !installable && !requireConfirmation -> Decision.START
+            tapped && !installable && !requireConfirmation && !forceAsk -> Decision.START
             (refused && !tapped) || waiting.size >= MAX_WAITING -> Decision.BLOCK
             else -> Decision.ASK.also { waiting += file }
         }

@@ -12,6 +12,7 @@ import android.webkit.CookieManager
 import android.webkit.MimeTypeMap
 import java.io.IOException
 import java.io.InputStream
+import java.io.PushbackInputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
@@ -83,6 +84,17 @@ object Downloads {
         val logins = LoginStore(context)
         val from = Source(site, Profiles.cookies(site), logins, userAgent)
         run(context, name) { job -> fetch(job, url, from, mimeType) }
+    }
+
+    /** A native picture action uses the same queue, profile, auth and output path. */
+    fun startPicture(context: Context, site: Site, picture: ContextTarget.Picture,
+                     userAgent: String?, saved: (Uri) -> Unit) {
+        if (ContextTarget.picture(picture.url, site.url) != picture) return
+        val from = Source(site, Profiles.cookies(site), LoginStore(context), userAgent)
+        run(context, "picture." + picture.kind.extension) { job ->
+            val uri = fetch(job, picture.url, from, picture.kind.mime, picture.kind)
+            main.post { if (!job.cancelled.get()) saved(uri) }
+        }
     }
 
     /** Files the page made itself, handed over as a data: address. */
@@ -158,9 +170,11 @@ object Downloads {
      * Follows redirects by hand: every step has to be one the site may load from, and only the
      * site's own address gets its login.
      */
-    private fun fetch(job: Job, start: String, from: Source, expectedType: String?) {
+    private fun fetch(job: Job, start: String, from: Source, expectedType: String?, picture: PictureKind? = null): Uri {
         var url = start
         repeat(MAX_REDIRECTS + 1) {
+            if (picture != null && (SharedLink.url(url) == null || !Address.sameOrigin(url, from.siteUrl) ||
+                    BrowserOpening.googleSignIn(url))) throw Failure(R.string.download_other_site)
             if (RequestRule.isBlocked(url, Address.origin(from.siteUrl), Prefs.listedOrigins)) throw Failure(R.string.download_other_site)
             var conn = open(url, from, null)
             try {
@@ -179,8 +193,22 @@ object Downloads {
                     code !in 200..299 -> throw Failure(R.string.download_refused, code)
                     DownloadRules.isUnexpectedPage(expectedType, conn.contentType, job.name) -> throw Failure(R.string.download_got_page)
                     else -> {
-                        conn.inputStream.use { write(job, it, conn.contentLengthLong) }
-                        return
+                        if (picture == null) return conn.inputStream.use { write(job, it, conn.contentLengthLong) }
+                        if (conn.contentType?.substringBefore(';')?.trim()?.lowercase() != picture.mime ||
+                            conn.contentLengthLong > PictureKind.MAX_BYTES) throw Failure(R.string.picture_invalid)
+                        return conn.inputStream.use { input ->
+                            val stream = PushbackInputStream(input, 12)
+                            val prefix = ByteArray(12)
+                            var count = 0
+                            while (count < prefix.size) {
+                                val n = stream.read(prefix, count, prefix.size - count)
+                                if (n <= 0) break
+                                count += n
+                            }
+                            if (!picture.matches(prefix, count)) throw Failure(R.string.picture_invalid)
+                            stream.unread(prefix, 0, count)
+                            write(job, stream, conn.contentLengthLong, PictureKind.MAX_BYTES)
+                        }
                     }
                 }
             } finally {
@@ -220,7 +248,7 @@ object Downloads {
     }
 
     /** Writes to Downloads; the file stays hidden until it is complete, and goes away if it never is. */
-    private fun write(job: Job, input: InputStream, total: Long) {
+    private fun write(job: Job, input: InputStream, total: Long, maxBytes: Long = Long.MAX_VALUE): Uri {
         val resolver = app.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, job.name)
@@ -239,6 +267,7 @@ object Downloads {
                     if (job.cancelled.get()) throw Cancelled()
                     val n = input.read(buffer)
                     if (n < 0) break
+                    if (done > maxBytes - n) throw Failure(R.string.picture_invalid)
                     try { out.write(buffer, 0, n) } catch (_: IOException) { throw Failure(R.string.download_storage) }
                     done += n
                     val percent = DownloadRules.percent(done, total)
@@ -249,8 +278,10 @@ object Downloads {
                 }
             }
             if (total > 0 && done != total) throw Failure(R.string.download_failed)
-            resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+            if (resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null) != 1)
+                throw Failure(R.string.download_storage)
             complete = true
+            return uri
         } finally {
             if (!complete) resolver.delete(uri, null, null)
         }

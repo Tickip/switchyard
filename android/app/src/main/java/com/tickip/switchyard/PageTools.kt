@@ -96,7 +96,7 @@ class PageTools(
     }
 
     private fun snapshot(): Page? {
-        val tab = current()?.takeIf { it.pageToolsReady } ?: return null
+        val tab = current()?.takeIf { it.pageToolsReady && it.isCurrent() } ?: return null
         return Page(tab, PageAddress.from(tab.web.url, tab.site.url) ?: return null, tab.pageToolsGeneration)
     }
 
@@ -157,6 +157,94 @@ class PageTools(
         view.findViewById<View>(R.id.page_allow_fullscreen).isEnabled = !page.address.otherOrigin
         action(R.id.page_allow_fullscreen) { askFullscreen(page) }
         box.show()
+    }
+
+    /** A native long-press menu, bound to the exact hit and foreground document. */
+    fun showContext(tab: SiteTab, target: ContextTarget): Boolean {
+        if (activity.isFinishing || activity.isDestroyed || isMenuUp) return false
+        val page = snapshot()?.takeIf { it.tab === tab } ?: return false
+        val stamp = tab.contextStamp() ?: return false
+        val view = activity.layoutInflater.inflate(R.layout.dialog_context_tools, null)
+        view.findViewById<TextView>(R.id.context_url).text = target.url
+        view.findViewById<View>(R.id.context_other).visibility =
+            if (!Address.sameOrigin(target.url, stamp.site.url)) View.VISIBLE else View.GONE
+        val isLink = target is ContextTarget.Link
+        for (id in listOf(R.id.context_copy, R.id.context_share, R.id.context_browser))
+            view.findViewById<View>(id).visibility = if (isLink) View.VISIBLE else View.GONE
+        for (id in listOf(R.id.context_save_image, R.id.context_share_image))
+            view.findViewById<View>(id).visibility = if (isLink) View.GONE else View.VISIBLE
+        menuPage = page
+        val box = AlertDialog.Builder(activity)
+            .setTitle(if (isLink) R.string.context_link else R.string.context_picture)
+            .setView(view)
+            .setNegativeButton(R.string.cancel, null)
+            .create()
+        box.setOnDismissListener { if (menu === box) { menu = null; menuPage = null } }
+        menu = box
+        fun action(id: Int, run: () -> Unit) {
+            view.findViewById<View>(id).apply {
+                filterTouchesWhenObscured = true
+                isEnabled = false
+                postDelayed({ if (menu === box) isEnabled = true }, 700)
+                setOnClickListener {
+                    val valid = menu === box && contextCurrent(page, stamp)
+                    dismissMenu()
+                    if (valid) run() else say(R.string.context_changed)
+                }
+            }
+        }
+        if (target is ContextTarget.Link) {
+            action(R.id.context_copy) { copy(target.url) }
+            action(R.id.context_share) { share(target.url) }
+            action(R.id.context_browser) { confirmContextBrowser(page, stamp, target) }
+        } else if (target is ContextTarget.Picture) {
+            action(R.id.context_save_image) { tab.offerPicture(target, stamp, share = false) }
+            action(R.id.context_share_image) { tab.offerPicture(target, stamp, share = true) }
+        }
+        box.show()
+        return true
+    }
+
+    private fun contextCurrent(page: Page, stamp: ContextStamp): Boolean =
+        !activity.isFinishing && !activity.isDestroyed && snapshot() == page && page.tab.contextStamp() == stamp
+
+    /** Default to the hit link origin; sending its path/query/fragment is a distinct confirmation. */
+    private fun confirmContextBrowser(page: Page, stamp: ContextStamp, target: ContextTarget.Link) {
+        if (!contextCurrent(page, stamp)) return say(R.string.context_changed)
+        val offer = BrowserOpening.offer(stamp.site.copy(url = target.url))
+            ?: return say(R.string.external_browser_invalid)
+        fun send(url: String) {
+            val valid = menuPage == page && menu?.isShowing == true && contextCurrent(page, stamp)
+            dismissMenu()
+            if (!valid) say(R.string.context_changed)
+            else if (!ExternalBrowser.launch(activity, url)) say(R.string.external_browser_missing)
+        }
+        fun text(url: String, exact: Boolean) = buildString {
+            append(activity.getString(R.string.external_browser_address, url))
+            append("\n\n").append(activity.getString(R.string.external_browser_privacy))
+            if (exact) append("\n\n").append(activity.getString(R.string.context_exact_warning))
+            if (!Address.isHttps(url)) append("\n\n").append(activity.getString(R.string.external_browser_http_warning))
+        }
+        fun confirm(url: String, exact: Boolean) {
+            if (!contextCurrent(page, stamp)) return say(R.string.context_changed)
+            menuPage = page
+            val builder = AlertDialog.Builder(activity)
+                .setTitle(if (exact) R.string.context_exact_title else R.string.context_browser_title)
+                .setMessage(text(url, exact))
+                .setPositiveButton(R.string.external_browser_open) { _, _ -> send(url) }
+                .setNegativeButton(R.string.cancel, null)
+            if (!exact) offer.saved?.let { full ->
+                builder.setNeutralButton(R.string.context_exact) { _, _ -> confirm(full, true) }
+            }
+            val box = builder.create()
+            box.setOnDismissListener { if (menu === box) { menu = null; menuPage = null } }
+            menu = box
+            box.show()
+            box.holdYes()
+            box.getButton(AlertDialog.BUTTON_POSITIVE)?.filterTouchesWhenObscured = true
+            box.getButton(AlertDialog.BUTTON_NEUTRAL)?.filterTouchesWhenObscured = true
+        }
+        confirm(offer.root, false)
     }
 
     private fun askFullscreen(page: Page) {

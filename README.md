@@ -106,6 +106,14 @@ requires confirmation; its own cookies and login session remain separate.
 Switchyard does not transfer saved credentials or resume interrupted
 authorization flows. [More about sign-in and browser mode](docs/usage-and-security.md#what-it-does).
 
+### Can I save a picture or share a link?
+
+Hold an ordinary link or supported same-origin raster picture to see native
+actions. Review addresses before copying, sharing or opening them outside
+Switchyard. A picture is downloaded again, verified for its expected type and
+size, then saved to Downloads; sharing requires a current page and explicit
+confirmation. [Supported types and limits](docs/usage-and-security.md#what-it-does).
+
 ### Can I keep my login?
 
 Sites can keep cookies as in a browser. For sites that use a login pop-up,

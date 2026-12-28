@@ -79,6 +79,8 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         /** Asks about the next of [SiteTab.downloads], now or once this site is on screen; [SiteTab.downloadAnswered] follows. */
         fun askDownload(tab: SiteTab)
         fun download(tab: SiteTab, url: String, name: String, userAgent: String?, mimeType: String?)
+        fun contextMenu(tab: SiteTab, target: ContextTarget): Boolean
+        fun downloadPicture(tab: SiteTab, picture: ContextTarget.Picture, stamp: ContextStamp, share: Boolean)
         fun saveDataUrl(dataUrl: String, name: String)
         fun downloadFailed(messageRes: Int)
     }
@@ -148,6 +150,31 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     private var popup: WebView? = null
     @Volatile private var closed = false
     private val freshNavigation = DeferredNavigation()
+    private var contextVisit = 0L
+
+    fun contextStamp(): ContextStamp? {
+        if (!isCurrent() || !pageToolsReady || !host.isShown(this)) return null
+        val page = web.url ?: return null
+        if (!Address.sameOrigin(page, site.url)) return null
+        return ContextStamp(site, page, pageToolsGeneration, contextVisit)
+    }
+
+    fun offerPicture(picture: ContextTarget.Picture, stamp: ContextStamp, share: Boolean) {
+        if (contextStamp() != stamp ||
+            ContextTarget.picture(picture.url, site.url) != picture) return
+        val name = "picture." + picture.kind.extension
+        val file = FileOffer(name, picture.kind.mime, 0, Address.parse(picture.url)!!.base, start = {
+            // The existing download confirmation may have outlived this document.
+            if (contextStamp() == stamp) host.downloadPicture(this, picture, stamp, share)
+        })
+        val now = SystemClock.elapsedRealtime()
+        downloads.onTap(now) // explicit native choice, consumed by this force-confirmed offer
+        when (downloads.decide(file, file.installable, host.isShown(this), now, forceAsk = true)) {
+            DownloadGate.Decision.ASK -> host.askDownload(this)
+            DownloadGate.Decision.BLOCK -> if (downloads.tellBlocked()) host.sayBlocked(R.string.download_blocked)
+            DownloadGate.Decision.START -> Unit // forceAsk must never auto-start
+        }
+    }
 
     /** Main thread: reject callbacks from a closed or superseded profile. */
     internal fun isCurrent() = !closed && prefs.site(site.id)?.let { !it.externalBrowser && SiteStorage.sameRevision(it, site) } == true
@@ -241,7 +268,10 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     }
 
     fun run(shown: Boolean, runs: Boolean) {
-        if (!shown) fullscreenActivation.clear()
+        if (!shown) {
+            fullscreenActivation.clear()
+            contextVisit++
+        }
         web.setRuns(runs)
         notes.setAway(!shown)
     }
@@ -411,6 +441,21 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         var downX = 0f
         var downY = 0f
         var isTap = false
+        web.setOnLongClickListener {
+            // Do not replace text selection or guess the ambiguous linked-image
+            // hit type. The platform supplies the native, synchronous hit URL.
+            val hit = web.hitTestResult
+            val target = when (hit.type) {
+                WebView.HitTestResult.SRC_ANCHOR_TYPE -> ContextTarget.link(hit.extra)
+                WebView.HitTestResult.IMAGE_TYPE -> ContextTarget.picture(hit.extra, site.url)
+                else -> null
+            }
+            if (target == null || contextStamp() == null) false else {
+                isTap = false
+                fullscreenActivation.clearInput()
+                host.contextMenu(this, target)
+            }
+        }
         web.setOnTouchListener { _, event ->
             if (event.actionMasked == MotionEvent.ACTION_DOWN) gate.onTouch()
             when (event.actionMasked) {
