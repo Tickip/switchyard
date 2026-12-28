@@ -44,6 +44,12 @@ no signing key, password or token is stored in it or its history.
   The file holds names, addresses and settings (alert switches too), never
   passwords or logins. What a site may do on this phone (notifications, running in
   the background, plain `http://` on the internet) isn't in it either, so a file from somebody else can't grant that.
+  Switchyard opts out of Android cloud backups and device-to-device transfers
+  of its app data. To move to a new phone, use **Settings → Save the list to a
+  file** on the old phone, then **Settings → Bring in a list from a file** on
+  the new one. The file contains your site addresses; keep it somewhere you
+  trust. Log in to your sites again and re-enter any alert keys on the new phone.
+  Files you saved to Downloads are separate and can be moved by Android.
 - Follows the phone's light or dark mode.
 
 Everything you enter stays on the phone. By itself the app
