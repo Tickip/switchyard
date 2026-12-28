@@ -86,6 +86,9 @@ class FileOffer(
     val prepare: () -> Unit = {},
     val start: () -> Unit,
     val drop: () -> Unit = {},
+    /** Non-null only for the explicit picture action; names save versus save-and-share. */
+    val pictureShare: Boolean? = null,
+    val current: () -> Boolean = { true },
 ) {
     val installable = DownloadRules.isInstallable(name, type)
 }

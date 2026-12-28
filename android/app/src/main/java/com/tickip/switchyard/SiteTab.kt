@@ -150,23 +150,23 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     private var popup: WebView? = null
     @Volatile private var closed = false
     private val freshNavigation = DeferredNavigation()
-    private var contextVisit = 0L
+    private val contextEpoch = ContextEpoch()
 
     fun contextStamp(): ContextStamp? {
         if (!isCurrent() || !pageToolsReady || !host.isShown(this)) return null
         val page = web.url ?: return null
         if (!Address.sameOrigin(page, site.url)) return null
-        return ContextStamp(site, page, pageToolsGeneration, contextVisit)
+        return ContextStamp(site, page, pageToolsGeneration, contextEpoch.value)
     }
 
     fun offerPicture(picture: ContextTarget.Picture, stamp: ContextStamp, share: Boolean) {
         if (contextStamp() != stamp ||
             ContextTarget.picture(picture.url, site.url) != picture) return
         val name = "picture." + picture.kind.extension
-        val file = FileOffer(name, picture.kind.mime, 0, Address.parse(picture.url)!!.base, start = {
+        val file = FileOffer(name, picture.kind.mime, 0, picture.url, start = {
             // The existing download confirmation may have outlived this document.
             if (contextStamp() == stamp) host.downloadPicture(this, picture, stamp, share)
-        })
+        }, pictureShare = share, current = { contextStamp() == stamp })
         val now = SystemClock.elapsedRealtime()
         downloads.onTap(now) // explicit native choice, consumed by this force-confirmed offer
         when (downloads.decide(file, file.installable, host.isShown(this), now, forceAsk = true)) {
@@ -270,13 +270,14 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     fun run(shown: Boolean, runs: Boolean) {
         if (!shown) {
             fullscreenActivation.clear()
-            contextVisit++
+            contextEpoch.invalidate()
         }
         web.setRuns(runs)
         notes.setAway(!shown)
     }
 
     fun close() {
+        contextEpoch.invalidate()
         closed = true
         freshNavigation.cancel()
         fullscreenActivation.clear()
@@ -292,6 +293,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     private fun held(url: String): Boolean = site.needsHttpYes.also { if (it) fail(Problem.NotSecure(url)) }
 
     private fun startAfresh(loads: Boolean = false, byPage: Boolean = false) {
+        contextEpoch.invalidate()
         freshNavigation.cancel()
         fullscreenActivation.clear()
         if (loads) {
@@ -313,6 +315,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     }
 
     private fun fail(what: Problem) {
+        contextEpoch.invalidate()
         freshNavigation.cancel()
         fullscreenActivation.clear()
         failedUrl = what.url
@@ -328,6 +331,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         if (!Address.sameOrigin(url, site.url)) return
         guard.onGoodPage(url, site.loginUrl)
         if (problem?.clearsItself == true) {
+            contextEpoch.invalidate()
             problem = null
             host.onTabChanged(this)
         }
@@ -524,6 +528,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         }
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+            contextEpoch.invalidate()
             fullscreenActivation.clear()
             if (url != null && blockedSignIn(url)) {
                 view.stopLoading()
@@ -544,6 +549,8 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+            // Even SPA/hash A-to-B-to-A must invalidate the old menu or share.
+            contextEpoch.invalidate()
             // Also fires for pages that change address without a full load; those were never asked for.
             if (Address.samePage(url, arriving)) {
                 arriving = null
@@ -737,9 +744,17 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         }
     }
 
+    fun nextDownload(): FileOffer? {
+        while (true) {
+            val next = downloads.next() ?: return null
+            if (next.current()) return next
+            downloads.answer(next, true).forEach { it.drop() }
+        }
+    }
+
     fun downloadAnswered(file: FileOffer, yes: Boolean) {
         if (!isCurrent()) return
-        downloads.answer(file, yes).forEach { if (yes) it.start() else it.drop() }
+        downloads.answer(file, yes).forEach { if (yes && it.current()) it.start() else it.drop() }
     }
 
     /**

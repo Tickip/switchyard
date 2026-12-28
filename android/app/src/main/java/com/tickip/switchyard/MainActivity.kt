@@ -896,7 +896,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     override fun askDownload(tab: SiteTab) {
         if (!canAsk(tab)) return
-        val file = tab.downloads.next() ?: return
+        val file = tab.nextDownload() ?: return
         links.askDownload(tab.site, file) { tab.downloadAnswered(file, it) }
     }
 

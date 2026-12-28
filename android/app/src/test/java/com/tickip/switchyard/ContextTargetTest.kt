@@ -58,6 +58,30 @@ class ContextTargetTest {
         assertNotEquals(stamp, stamp.copy(visit = 3))
     }
 
+    @Test fun returnToSameSpaAddressCannotReviveAContextStamp() {
+        val epoch = ContextEpoch()
+        val first = ContextStamp(site, site.url, 5, epoch.value)
+        epoch.invalidate() // hash/SPA address changes
+        epoch.invalidate() // history returns to the first address
+        assertNotEquals(first, ContextStamp(site, site.url, 5, epoch.value))
+        val next = ContextStamp(site, site.url, 5, epoch.value)
+        epoch.invalidate() // notice or recovery in the same document
+        assertNotEquals(next, ContextStamp(site, site.url, 5, epoch.value))
+    }
+
+    @Test fun pictureOfferKeepsExactAddressPurposeAndValidity() {
+        var valid = true
+        val url = site.url + "picture.png?token=fictional"
+        val offer = FileOffer("picture.png", "image/png", 0, url, start = {},
+            pictureShare = true, current = { valid })
+        assertEquals(url, offer.from)
+        assertEquals(true, offer.pictureShare)
+        assertTrue(offer.current())
+        valid = false
+        assertFalse(offer.current())
+        assertNull(FileOffer("ordinary", null, 0, site.url, start = {}).pictureShare)
+    }
+
     @Test fun nativeImageChoiceStillRequiresDownloadConsentOnBothBuilds() {
         for (store in listOf(false, true)) {
             val gate = DownloadGate<String>(requireConfirmation = store)

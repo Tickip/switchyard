@@ -49,15 +49,20 @@
   after a browser takes over.
 - **Hold a link or picture.** The native menu shows the exact address before
   copying or sharing a link, and asks before sending its origin or full URL to
-  another browser. Known sign-in authorization links and ambiguous addresses
-  are not offered. For ordinary same-origin PNG, JPEG, GIF and WebP image URLs
+  another browser. Known literal Google authorization paths and ambiguous
+  addresses are not offered; this is not universal sign-in detection. For
+  ordinary same-origin PNG, JPEG, GIF and WebP image URLs
   with a matching file extension, save or save and share through the existing
   download confirmation, site's profile and login rules. The response type and
   file signature must match, with a 20 MiB limit and no redirects to another
   origin. The copy goes to Downloads (the image is fetched again); sharing
   grants the chosen app read access only to that completed copy. If the page,
   site or foreground visit changes before the download completes, the picture
-  stays in Downloads and no share chooser opens. Linked-image hit results,
+  stays in Downloads and no share chooser opens. Cancelling before final
+  storage promotion discards the pending copy; a provider commit already in
+  progress can finish, but cancellation still prevents sharing. A network
+  request already starting or in flight may return; cancellation is checked
+  again before each later redirect or authentication request. Linked-image hit results,
   extensionless and cross-origin images, inline data/blob images and SVG are
   not supported by this menu yet. This is not an image malware scanner.
 - **Files.** Upload any kind of file, and download to the phone's Downloads

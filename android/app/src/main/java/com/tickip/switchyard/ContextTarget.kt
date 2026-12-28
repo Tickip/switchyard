@@ -23,6 +23,13 @@ sealed class ContextTarget {
 /** An authorization cannot survive a different document, site revision or foreground visit. */
 data class ContextStamp(val site: Site, val page: String, val document: Long, val visit: Long)
 
+/** A URL returning to its old text does not restore an old gesture. Main thread. */
+internal class ContextEpoch {
+    var value = 0L
+        private set
+    fun invalidate() { value++ }
+}
+
 enum class PictureKind(val mime: String, val extension: String) {
     PNG("image/png", "png"), JPEG("image/jpeg", "jpg"), GIF("image/gif", "gif"), WEBP("image/webp", "webp");
 

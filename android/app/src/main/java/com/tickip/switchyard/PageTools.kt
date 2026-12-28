@@ -46,6 +46,7 @@ class PageTools(
     private val input = activity.getSystemService(InputMethodManager::class.java)
     private var menu: AlertDialog? = null
     private var menuPage: Page? = null
+    private var contextMenuStamp: ContextStamp? = null
     private var findPage: Page? = null
     private var printToken: Any? = null
     private var printPage: Page? = null
@@ -106,13 +107,15 @@ class PageTools(
         toolbar.visibility = if (tab == null) View.GONE else View.VISIBLE
         name.text = tab?.site?.name.orEmpty()
         menuButton.isEnabled = page != null
-        if (menuPage != null && menuPage != page) dismissMenu()
+        if (menuPage != null && (menuPage != page ||
+                contextMenuStamp?.let { it != page?.tab?.contextStamp() } == true)) dismissMenu()
         if (findPage != null && findPage != page) closeFind()
         if (printPage != page) printPage = null
     }
 
     fun dismissMenu() {
         menuPage = null
+        contextMenuStamp = null
         menu?.dismiss()
         menu = null
     }
@@ -136,7 +139,7 @@ class PageTools(
             .setNegativeButton(R.string.close, null)
             .create()
         box.setOnDismissListener {
-            if (menu === box) { menu = null; menuPage = null }
+            if (menu === box) { menu = null; menuPage = null; contextMenuStamp = null }
         }
         menu = box
 
@@ -174,12 +177,13 @@ class PageTools(
         for (id in listOf(R.id.context_save_image, R.id.context_share_image))
             view.findViewById<View>(id).visibility = if (isLink) View.GONE else View.VISIBLE
         menuPage = page
+        contextMenuStamp = stamp
         val box = AlertDialog.Builder(activity)
             .setTitle(if (isLink) R.string.context_link else R.string.context_picture)
             .setView(view)
             .setNegativeButton(R.string.cancel, null)
             .create()
-        box.setOnDismissListener { if (menu === box) { menu = null; menuPage = null } }
+        box.setOnDismissListener { if (menu === box) { menu = null; menuPage = null; contextMenuStamp = null } }
         menu = box
         fun action(id: Int, run: () -> Unit) {
             view.findViewById<View>(id).apply {
@@ -228,6 +232,7 @@ class PageTools(
         fun confirm(url: String, exact: Boolean) {
             if (!contextCurrent(page, stamp)) return say(R.string.context_changed)
             menuPage = page
+            contextMenuStamp = stamp
             val builder = AlertDialog.Builder(activity)
                 .setTitle(if (exact) R.string.context_exact_title else R.string.context_browser_title)
                 .setMessage(text(url, exact))
@@ -237,7 +242,7 @@ class PageTools(
                 builder.setNeutralButton(R.string.context_exact) { _, _ -> confirm(full, true) }
             }
             val box = builder.create()
-            box.setOnDismissListener { if (menu === box) { menu = null; menuPage = null } }
+            box.setOnDismissListener { if (menu === box) { menu = null; menuPage = null; contextMenuStamp = null } }
             menu = box
             box.show()
             box.holdYes()
@@ -265,7 +270,7 @@ class PageTools(
             .setNegativeButton(R.string.cancel, null)
             .create()
         box.setOnDismissListener {
-            if (menu === box) { menu = null; menuPage = null }
+            if (menu === box) { menu = null; menuPage = null; contextMenuStamp = null }
         }
         menu = box
         box.show()

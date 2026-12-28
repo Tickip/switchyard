@@ -16,7 +16,6 @@ import java.io.PushbackInputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.SSLException
 
 /**
@@ -35,8 +34,9 @@ object Downloads {
     }
 
     private class Job(val name: String, val work: (Job) -> Unit) {
-        val cancelled = AtomicBoolean(false)
+        val cancellation = DownloadCancellation()
         var percent = -1
+        fun ensureActive() = cancellation.checkpoint()
     }
 
     /** The site a download belongs to, and all it may use. */
@@ -46,7 +46,6 @@ object Downloads {
 
     /** An outcome to tell the user about, as a string resource and what to fill in after the name. */
     private class Failure(val messageRes: Int, vararg val args: Any) : Exception()
-    private class Cancelled : Exception()
 
     private const val CONNECT_MS = 15_000
     private const val READ_MS = 60_000
@@ -71,7 +70,7 @@ object Downloads {
     val hasActive: Boolean get() = line.all.isNotEmpty()
 
     fun cancelAll() {
-        line.cancel().forEach { it.cancelled.set(true) }
+        line.cancel().forEach { it.cancellation.cancel() }
         report()
     }
 
@@ -93,7 +92,7 @@ object Downloads {
         val from = Source(site, Profiles.cookies(site), LoginStore(context), userAgent)
         run(context, "picture." + picture.kind.extension) { job ->
             val uri = fetch(job, picture.url, from, picture.kind.mime, picture.kind)
-            main.post { if (!job.cancelled.get()) saved(uri) }
+            main.post { if (!job.cancellation.cancelled) saved(uri) }
         }
     }
 
@@ -123,7 +122,9 @@ object Downloads {
         val job = line.next() ?: return
         Thread {
             val failure = try {
+                job.ensureActive()
                 job.work(job)
+                job.ensureActive()
                 null
             } catch (e: Exception) {
                 e
@@ -138,7 +139,7 @@ object Downloads {
         report()
         val text = when (failure) {
             null -> app.getString(R.string.download_done, app.displayLabel(job.name))
-            is Cancelled -> return
+            is DownloadCancelled -> return
             is Failure -> app.getString(failure.messageRes, app.displayLabel(job.name), *failure.args)
             is SSLException -> app.getString(R.string.download_certificate, app.displayLabel(job.name))
             else -> app.getString(R.string.download_failed, app.displayLabel(job.name))
@@ -173,26 +174,33 @@ object Downloads {
     private fun fetch(job: Job, start: String, from: Source, expectedType: String?, picture: PictureKind? = null): Uri {
         var url = start
         repeat(MAX_REDIRECTS + 1) {
+            job.ensureActive()
             if (picture != null && (SharedLink.url(url) == null || !Address.sameOrigin(url, from.siteUrl) ||
                     BrowserOpening.googleSignIn(url))) throw Failure(R.string.download_other_site)
             if (RequestRule.isBlocked(url, Address.origin(from.siteUrl), Prefs.listedOrigins)) throw Failure(R.string.download_other_site)
-            var conn = open(url, from, null)
+            var conn = open(job, url, from, null)
             try {
-                if (conn.responseCode == 401) {
+                var code = responseCode(job, conn)
+                if (code == 401) {
+                    job.ensureActive()
                     val auth = authorization(conn, url, from) ?: throw Failure(R.string.download_login)
+                    job.ensureActive()
                     conn.disconnect()
-                    conn = open(url, from, auth)
+                    conn = open(job, url, from, auth)
+                    code = responseCode(job, conn)
                 }
-                val code = conn.responseCode
+                job.ensureActive()
                 val next = conn.getHeaderField("Location")
                 when {
                     code in 300..399 && next != null -> {
+                        job.ensureActive()
                         url = DownloadRules.redirect(url, next) ?: throw Failure(R.string.download_failed)
                     }
                     code == 401 || code == 403 -> throw Failure(R.string.download_login)
                     code !in 200..299 -> throw Failure(R.string.download_refused, code)
                     DownloadRules.isUnexpectedPage(expectedType, conn.contentType, job.name) -> throw Failure(R.string.download_got_page)
                     else -> {
+                        job.ensureActive()
                         if (picture == null) return conn.inputStream.use { write(job, it, conn.contentLengthLong) }
                         if (conn.contentType?.substringBefore(';')?.trim()?.lowercase() != picture.mime ||
                             conn.contentLengthLong > PictureKind.MAX_BYTES) throw Failure(R.string.picture_invalid)
@@ -201,7 +209,9 @@ object Downloads {
                             val prefix = ByteArray(12)
                             var count = 0
                             while (count < prefix.size) {
+                                job.ensureActive()
                                 val n = stream.read(prefix, count, prefix.size - count)
+                                job.ensureActive()
                                 if (n <= 0) break
                                 count += n
                             }
@@ -218,22 +228,38 @@ object Downloads {
         throw Failure(R.string.download_failed)
     }
 
-    private fun open(url: String, from: Source, authorization: String?): HttpURLConnection {
+    /** responseCode connects lazily; never start another network hop after cancellation. */
+    private fun responseCode(job: Job, conn: HttpURLConnection): Int {
+        job.ensureActive()
+        val code = conn.responseCode
+        job.ensureActive()
+        return code
+    }
+
+    private fun open(job: Job, url: String, from: Source, authorization: String?): HttpURLConnection {
+        job.ensureActive()
         val conn = URL(url).openConnection() as HttpURLConnection
-        conn.instanceFollowRedirects = false
-        conn.connectTimeout = CONNECT_MS
-        conn.readTimeout = READ_MS
-        conn.useCaches = false
-        // As it is: compressed answers would hide the size and could be cut short unnoticed.
-        conn.setRequestProperty("Accept-Encoding", "identity")
-        SiteIdentity.download(from.userAgent, BuildConfig.VERSION_NAME, from.site, url)?.let {
-            conn.setRequestProperty("User-Agent", it)
+        try {
+            conn.instanceFollowRedirects = false
+            conn.connectTimeout = CONNECT_MS
+            conn.readTimeout = READ_MS
+            conn.useCaches = false
+            // As it is: compressed answers would hide the size and could be cut short unnoticed.
+            conn.setRequestProperty("Accept-Encoding", "identity")
+            SiteIdentity.download(from.userAgent, BuildConfig.VERSION_NAME, from.site, url)?.let {
+                conn.setRequestProperty("User-Agent", it)
+            }
+            job.ensureActive()
+            if (RequestRule.mayCarryCookies(url, from.siteUrl)) {
+                from.cookies.getCookie(url)?.let { conn.setRequestProperty("Cookie", it) }
+            }
+            job.ensureActive()
+            authorization?.let { conn.setRequestProperty("Authorization", it) }
+            return conn
+        } catch (error: Exception) {
+            conn.disconnect()
+            throw error
         }
-        if (RequestRule.mayCarryCookies(url, from.siteUrl)) {
-            from.cookies.getCookie(url)?.let { conn.setRequestProperty("Cookie", it) }
-        }
-        authorization?.let { conn.setRequestProperty("Authorization", it) }
-        return conn
     }
 
     /** The answer to a pop-up login, only at the site's own address, and only when a page there would get it without a box. */
@@ -249,6 +275,7 @@ object Downloads {
 
     /** Writes to Downloads; the file stays hidden until it is complete, and goes away if it never is. */
     private fun write(job: Job, input: InputStream, total: Long, maxBytes: Long = Long.MAX_VALUE): Uri {
+        job.ensureActive()
         val resolver = app.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, job.name)
@@ -256,16 +283,19 @@ object Downloads {
             put(MediaStore.Downloads.MIME_TYPE, typeOf(job.name))
             put(MediaStore.Downloads.IS_PENDING, 1)
         }
+        job.ensureActive()
         val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw Failure(R.string.download_storage)
         var complete = false
         try {
+            job.ensureActive()
             var done = 0L
             var shown = -1
             (resolver.openOutputStream(uri) ?: throw Failure(R.string.download_storage)).use { out ->
                 val buffer = ByteArray(64 * 1024)
                 while (true) {
-                    if (job.cancelled.get()) throw Cancelled()
+                    job.ensureActive()
                     val n = input.read(buffer)
+                    job.ensureActive()
                     if (n < 0) break
                     if (done > maxBytes - n) throw Failure(R.string.picture_invalid)
                     try { out.write(buffer, 0, n) } catch (_: IOException) { throw Failure(R.string.download_storage) }
@@ -277,10 +307,17 @@ object Downloads {
                     }
                 }
             }
+            job.ensureActive()
             if (total > 0 && done != total) throw Failure(R.string.download_failed)
-            if (resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null) != 1)
-                throw Failure(R.string.download_storage)
-            complete = true
+            // Serialize the final visibility change with cancellation. A pending
+            // row is deleted on cancellation before the promotion; one already
+            // committed is a completed output, never a share authorization.
+            if (!job.cancellation.promote {
+                    if (resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null) != 1)
+                        throw Failure(R.string.download_storage)
+                    complete = true
+                }) throw DownloadCancelled()
+            job.ensureActive()
             return uri
         } finally {
             if (!complete) resolver.delete(uri, null, null)

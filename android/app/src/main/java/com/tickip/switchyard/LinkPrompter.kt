@@ -39,10 +39,19 @@ class LinkPrompter(private val activity: Activity) {
         val text = activity.getString(R.string.download_ask_text, activity.displayLabel(site.name), activity.displayLabel(file.name), size, activity.displayAddress(file.from))
         show(
             AlertDialog.Builder(activity)
-                .setTitle(if (file.installable) R.string.download_ask_app_title else R.string.download_ask_title)
+                .setTitle(when (file.pictureShare) {
+                    true -> R.string.picture_confirm_share_title
+                    false -> R.string.picture_confirm_save_title
+                    null -> if (file.installable) R.string.download_ask_app_title else R.string.download_ask_title
+                })
                 .setMessage(buildString {
                     append(text)
                     if (file.installable) append("\n\n").append(activity.getString(R.string.download_ask_app_text))
+                    file.pictureShare?.let { share ->
+                        append("\n\n").append(activity.getString(
+                            if (share) R.string.picture_confirm_share else R.string.picture_confirm_save,
+                        ))
+                    }
                     if (BuildConfig.STORE_BUILD) append("\n\n").append(activity.getString(R.string.download_store_warning))
                 })
                 .setPositiveButton(R.string.download_yes) { _, _ -> answer(true) }
