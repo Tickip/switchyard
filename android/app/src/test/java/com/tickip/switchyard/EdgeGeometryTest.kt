@@ -82,4 +82,31 @@ class EdgeGeometryTest {
         assertEquals(1, backgrounded)
     }
 
+    @Test fun focusedPaneConsumesBackAfterImeButBeforeDetail() {
+        val visited = mutableListOf<String>()
+        fun invoke(owned: Boolean = true, ime: Boolean = false, full: Boolean = false, pane: Boolean = false) {
+            BackOrder.invoke(owned, ime, { visited += "ime" },
+                { visited += "fullscreen"; full },
+                { visited += "healthy"; true },
+                { visited += "find"; false },
+                { visited += "history"; true },
+                { fail("Unexpected background") },
+                { visited += "pane"; pane })
+        }
+        invoke(owned = false, pane = true)
+        assertTrue(visited.isEmpty())
+        invoke(ime = true, pane = true)
+        assertEquals(listOf("ime"), visited)
+        visited.clear()
+        invoke(full = true, pane = true)
+        assertEquals(listOf("fullscreen"), visited)
+        visited.clear()
+        invoke(pane = true)
+        assertEquals(listOf("fullscreen", "pane"), visited)
+        visited.clear()
+        // Mere visibility with no local engagement leaves ordinary detail Back intact.
+        invoke()
+        assertEquals(listOf("fullscreen", "pane", "healthy", "find", "history"), visited)
+    }
+
 }

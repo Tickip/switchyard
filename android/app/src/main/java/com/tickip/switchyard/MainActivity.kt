@@ -155,6 +155,14 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         // Measured rectangle, not a device class. The inset listener may change
         // padding without changing outer bounds, so inspect after global layout.
         content.viewTreeObserver.addOnGlobalLayoutListener { updateWidePane() }
+        content.viewTreeObserver.addOnGlobalFocusChangeListener { old, next ->
+            val wasPane = picker.belongsToPane(old)
+            val isPane = picker.belongsToPane(next)
+            if (isPane && !wasPane) shown?.revokeFullscreenAuthorization()
+            // Only departure from the whole current pane (not an internal row/
+            // search/group focus change) permits a queued detail prompt retry.
+            if (wasPane && !isPane) pickerClosed()
+        }
         stage.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
             if (r - l != oldR - oldL || b - t != oldB - oldT) placeButton()
         }
@@ -546,7 +554,40 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
             // A native notice never invokes hidden page history. Preserve
             // explicit background behavior for launcher/shortcut/share roots.
             background = { moveTaskToBack(true) },
+            pane = ::endPaneBack,
         )
+    }
+
+    private fun endPaneBack(): Boolean {
+        if (!wide || (!panePointer && !picker.ownsPaneInteraction)) return false
+        if (panePointer) {
+            // An outstanding local gesture must not click a row after Back.
+            panePointer = false
+            val now = android.os.SystemClock.uptimeMillis()
+            val cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
+            try { super.dispatchTouchEvent(cancel) } finally { cancel.recycle() }
+        }
+        picker.endPaneInteraction()
+        focusDetail()
+        pickerClosed()
+        return true
+    }
+
+    private fun focusDetail() {
+        if (!wide) return
+        if (notice.visibility == View.VISIBLE) {
+            val button = notice.findViewById<Button>(R.id.notice_1)
+            if (button.visibility == View.VISIBLE && button.requestFocus()) return
+        } else {
+            val web = shown?.takeIf { it.isCurrent() && it.problem == null }?.web
+            if (web?.visibility == View.VISIBLE && web.requestFocus()) return
+        }
+        // Non-touch keyboard navigation may be impossible on an empty notice;
+        // focus the existing native detail container, never the covered page.
+        findViewById<View>(R.id.detail_content).apply {
+            isFocusableInTouchMode = true
+            requestFocus()
+        }
     }
 
     // ── showing sites ────────────────────────────────────────────────
@@ -628,7 +669,11 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     }
 
     /** Puts [site] on screen where it was left, or at [url], loaded anew if [fresh]; [empty] loads nothing yet. */
-    private fun open(site: Site, url: String? = null, fresh: Boolean = false, empty: Boolean = false) {
+    private fun open(site: Site, url: String? = null, fresh: Boolean = false, empty: Boolean = false,
+                     preservePaneFocus: Boolean = false) {
+        // Renderer recovery is not an explicit site selection; do not steal a
+        // native pane interaction from the user just to re-create a dead page.
+        val keepPane = preservePaneFocus && wide && (panePointer || picker.ownsPaneInteraction)
         val current = prefs.site(site.id) ?: return
         if (!SiteStorage.sameRevision(current, site)) return
         if (tabs[current.id]?.let { !SiteStorage.sameRevision(current, it.site) } == true) forgetTab(current.id)
@@ -652,6 +697,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
             settle()
             trimForMemory()
             render()
+            if (!keepPane) focusDetail()
             return
         }
         val isNew = current.id !in tabs
@@ -672,7 +718,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
             before?.web?.visibility = View.GONE
             tab.web.visibility = View.VISIBLE
             settle()
-            tab.web.requestFocus()
+            if (!keepPane) tab.web.requestFocus()
             swipe.isRefreshing = false
         }
         recent.mark(site.id)
@@ -686,6 +732,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
             tab.problem is Problem.Unreachable -> tab.reload()
         }
         render()
+        if (!keepPane) focusDetail()
         askLogin(tab)
     }
 
@@ -875,7 +922,9 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         swipe.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         swipe.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         notice.visibility = View.VISIBLE
-        if (changed && (pageHadFocus || !notice.hasFocus())) buttons.firstOrNull { it.visibility == View.VISIBLE }?.requestFocus()
+        if (changed && !panePointer && !picker.ownsPaneInteraction && (pageHadFocus || !notice.hasFocus())) {
+            buttons.firstOrNull { it.visibility == View.VISIBLE }?.requestFocus()
+        }
     }
 
     private fun hideNotice() {
@@ -946,10 +995,10 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         if (!wasShown) return
         if (crashed) {
             // Loading it again by itself could go round in circles.
-            open(site, empty = true)
+            open(site, empty = true, preservePaneFocus = true)
             shown?.showCrashed()
         } else if (onScreen) {
-            open(site)
+            open(site, preservePaneFocus = true)
         } // else onResume opens it.
     }
 
@@ -1248,15 +1297,11 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         }
     }
 
-    override fun pick(site: Site) {
-        open(site)
-        // The same-site row does not reload or manufacture a new visit.
-        shown?.takeIf { it.problem == null }?.web?.requestFocus()
-    }
+    override fun pick(site: Site) = open(site)
 
     override fun startPage(site: Site) = open(site, site.url)
 
-    override fun reloadPage() { fullscreen.hide(); pageTools.dismiss(); shown?.reload() }
+    override fun reloadPage() { fullscreen.hide(); pageTools.dismiss(); focusDetail(); shown?.reload() }
 
     override fun edit(site: Site?) =
         startActivity(Intent(this, EditSiteActivity::class.java).putExtra(HomeScreen.EXTRA_SITE_ID, site?.id))

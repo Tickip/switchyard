@@ -45,7 +45,29 @@ class SitePicker(private val activity: Activity, private val prefs: Prefs, priva
     private var paneRows: Rows? = null
     private var paneSearch: EditText? = null
     val isUp: Boolean get() = dialog?.isShowing == true || secondary?.isShowing == true || popup != null
-    val blocksPagePrompts: Boolean get() = isUp || paneSearch?.hasFocus() == true || paneRows?.dragging == true
+    /** A visible pane alone is not a modal. Focus anywhere in it owns keyboard interaction. */
+    val ownsPaneInteraction: Boolean get() = pane?.isShown == true &&
+        (pane?.hasFocus() == true || paneRows?.dragging == true)
+    val blocksPagePrompts: Boolean get() = isUp || ownsPaneInteraction
+
+    fun belongsToPane(view: View?): Boolean {
+        val host = pane ?: return false
+        var child = view
+        while (child != null) {
+            if (child === host) return true
+            child = child.parent as? View
+        }
+        return false
+    }
+
+    /** Back ends local pane interaction; MainActivity transfers focus to detail. */
+    fun endPaneInteraction() {
+        paneRows?.cancelDrag()
+        pane?.cancelPendingInputEvents()
+        paneSearch?.takeIf { it.hasFocus() }?.let {
+            activity.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(it.windowToken, 0)
+        }
+    }
 
     /** Rebinding native controls never touches the detail hierarchy. */
     fun setPane(host: FrameLayout?) {
@@ -86,11 +108,7 @@ class SitePicker(private val activity: Activity, private val prefs: Prefs, priva
         controls.addView(footer)
         body.addView(controls)
         paneRows = bindRows(body)
-        paneSearch = body.findViewById<EditText>(R.id.site_search).also { search ->
-            search.setOnFocusChangeListener { _, focused ->
-                if (!focused) actions.pickerClosed()
-            }
-        }
+        paneSearch = body.findViewById(R.id.site_search)
         host.addView(body, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         refreshPane()
     }
@@ -151,7 +169,7 @@ class SitePicker(private val activity: Activity, private val prefs: Prefs, priva
     fun hide() {
         popup?.dismiss()
         popup = null
-        paneRows?.endDrag()
+        paneRows?.cancelDrag()
         paneSearch?.takeIf { it.hasFocus() }?.let {
             activity.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(it.windowToken, 0)
             pane?.getChildAt(0)?.requestFocus()
@@ -474,6 +492,13 @@ class SitePicker(private val activity: Activity, private val prefs: Prefs, priva
             for (i in 0 until list.childCount) {
                 list.getChildAt(i)?.isActivated = sites.getOrNull(list.firstVisiblePosition + i)?.id == id
             }
+        }
+
+        fun cancelDrag() {
+            val active = drag != null
+            // Clear native token before cancellation so a late drop cannot reorder.
+            endDrag()
+            if (active) list.cancelDragAndDrop()
         }
 
         fun endDrag() {

@@ -344,6 +344,43 @@ class SiteFlowsTest {
         try {
             resize(960)
             verify(true)
+            assertEquals("\"#pane-back-fixture\"", evaluate(before.web,
+                "history.pushState(null,'','#pane-back-fixture');location.hash;"))
+            eventually("Pane fixture history entry was not recorded") {
+                var ready = false
+                instrumentation.runOnMainSync {
+                    ready = before.web.canGoBack() && before.web.url?.endsWith("#pane-back-fixture") == true
+                }
+                ready
+            }
+            fun paneBack(viewId: Int) {
+                instrumentation.runOnMainSync {
+                    val control = pane.findViewById<View>(viewId)
+                    if (control is android.widget.EditText) {
+                        // The fixture has two rows; expose the otherwise hidden
+                        // eight-site search solely to exercise its keyboard owner.
+                        // IME-first ordering is separately covered by the pure test.
+                        control.visibility = View.VISIBLE
+                        control.showSoftInputOnFocus = false
+                    }
+                    assertTrue("Native pane control did not accept focus", control.requestFocusFromTouch())
+                    assertTrue(pane.hasFocus())
+                }
+                device.pressBack()
+                eventually("Pane Back did not return focus to the live detail") {
+                    var departed = false
+                    instrumentation.runOnMainSync { departed = !pane.hasFocus() && before.web.hasFocus() }
+                    departed
+                }
+                assertEquals("\"#pane-back-fixture\"", evaluate(before.web, "location.hash"))
+            }
+            paneBack(R.id.site_list)
+            paneBack(R.id.site_search)
+            // Now that the pane has yielded focus, a further Back is the detail's.
+            device.pressBack()
+            eventually("Detail Back failed after pane focus was released") {
+                evaluate(before.web, "location.hash") == "\"\""
+            }
             resize(700)
             verify(false)
         } finally {
