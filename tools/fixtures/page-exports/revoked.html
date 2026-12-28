@@ -1,0 +1,20 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Revoked export fixture</title>
+<h1>Revoked export fixture</h1>
+<p>This file is revoked immediately after the page offers it. Some WebViews may
+reject it before Switchyard gets a download callback.</p>
+<button id="export">Export revoked CSV</button>
+<script>
+  document.getElementById("export").onclick = () => {
+    const a = document.createElement("a");
+    const url = URL.createObjectURL(new Blob(["Demo,42\n"], {type:"text/csv"}));
+    a.href = url;
+    a.download = "switchyard-revoked.csv";
+    document.body.appendChild(a);
+    a.click();
+    URL.revokeObjectURL(url);
+    a.remove();
+  };
+</script>

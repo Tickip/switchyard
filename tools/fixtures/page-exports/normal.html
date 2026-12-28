@@ -1,0 +1,12 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Named export fixture</title>
+<h1>Named export fixture</h1>
+<p>Fictional local test data only. No external requests.</p>
+<a id="blob" download="switchyard-example.csv">Export named CSV</a>
+<p><a download="switchyard-data.txt" href="data:text/plain;base64,U3dpdGNoeWFyZCBmaXh0dXJlCg==">Export named data URL</a></p>
+<script>
+  const url = URL.createObjectURL(new Blob(["name,value\nDemo,42\n"], {type:"text/csv"}));
+  document.getElementById("blob").href = url;
+</script>

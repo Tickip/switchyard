@@ -33,7 +33,7 @@ object Downloads {
         fun onDownloadResult(text: String, ok: Boolean)
     }
 
-    private class Job(val name: String, val work: (Job) -> Unit) {
+    private class Job(val name: String, val encodedSize: Int, val work: (Job) -> Unit) {
         val cancellation = DownloadCancellation()
         var percent = -1
         fun ensureActive() = cancellation.checkpoint()
@@ -53,6 +53,9 @@ object Downloads {
 
     private val main = Handler(Looper.getMainLooper())
     private val line = DownloadLine<Job>()
+    // A generated file retains its encoded text until the worker finishes. Keep
+    // queued data bounded independently of the HTTP streaming queue.
+    private var queuedEncoded = 0L
     private val unseen = mutableListOf<Pair<String, Boolean>>()
     @SuppressLint("StaticFieldLeak") // The application context, which lives as long as this does.
     private lateinit var app: Context
@@ -70,7 +73,10 @@ object Downloads {
     val hasActive: Boolean get() = line.all.isNotEmpty()
 
     fun cancelAll() {
-        line.cancel().forEach { it.cancellation.cancel() }
+        val before = line.all
+        val running = line.cancel()
+        queuedEncoded -= before.filter { it !in running }.sumOf { it.encodedSize.toLong() }
+        running.forEach { it.cancellation.cancel() }
         report()
     }
 
@@ -98,22 +104,29 @@ object Downloads {
 
     /** Files the page made itself, handed over as a data: address. */
     fun saveDataUrl(context: Context, dataUrl: String, name: String) {
-        run(context, name) { job ->
+        run(context, name, dataUrl.length) { job ->
+            if (dataUrl.length > PageExport.MAX_ENCODED || dataUrl.indexOf(',') !in 5 until PageExport.HEADER_MAX) throw Failure(R.string.download_failed)
             val payload = dataUrl.substringAfter(',', "")
             val bytes = try {
-                if (dataUrl.substringBefore(',').endsWith(";base64", true)) Base64.decode(Uri.decode(payload), Base64.DEFAULT) else Uri.decode(payload).toByteArray()
+                if (dataUrl.substringBefore(',').endsWith(";base64", true)) {
+                    Base64.decode(if ('%' in payload) Uri.decode(payload) else payload, Base64.DEFAULT)
+                } else Uri.decode(payload).toByteArray()
             } catch (_: IllegalArgumentException) {
                 throw Failure(R.string.download_failed)
             }
+            if (bytes.size > PageExport.MAX_BYTES) throw Failure(R.string.download_failed)
             bytes.inputStream().use { write(job, it, bytes.size.toLong()) }
         }
     }
 
     // ── running one ──────────────────────────────────────────────────
 
-    private fun run(context: Context, name: String, work: (Job) -> Unit) {
+    private fun run(context: Context, name: String, encodedSize: Int = 0, work: (Job) -> Unit) {
         app = context.applicationContext
-        if (!line.add(Job(name, work))) return tell(app.getString(R.string.download_too_many, name), ok = false)
+        if (queuedEncoded + encodedSize > PageExport.MAX_ENCODED || !line.add(Job(name, encodedSize, work))) {
+            return tell(app.getString(R.string.download_too_many, app.displayLabel(name)), ok = false)
+        }
+        queuedEncoded += encodedSize
         startNext()
         report()
     }
@@ -135,6 +148,7 @@ object Downloads {
 
     private fun finish(job: Job, failure: Exception?) {
         line.done(job)
+        queuedEncoded -= job.encodedSize
         startNext()
         report()
         val text = when (failure) {

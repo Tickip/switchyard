@@ -83,6 +83,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         fun downloadPicture(tab: SiteTab, picture: ContextTarget.Picture, stamp: ContextStamp, share: Boolean)
         fun saveDataUrl(dataUrl: String, name: String)
         fun downloadFailed(messageRes: Int)
+        fun pageExportFailed(tab: SiteTab, messageRes: Int)
     }
 
     var site: Site = site
@@ -175,6 +176,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
             DownloadGate.Decision.START -> Unit // forceAsk must never auto-start
         }
     }
+    private var cancelPageExport: (() -> Unit)? = null
 
     /** Main thread: reject callbacks from a closed or superseded profile. */
     internal fun isCurrent() = !closed && prefs.site(site.id)?.let { !it.externalBrowser && SiteStorage.sameRevision(it, site) } == true
@@ -280,10 +282,11 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         contextEpoch.invalidate()
         closed = true
         freshNavigation.cancel()
+        cancelPageExport?.invoke()
         fullscreenActivation.clear()
         flush()
         popupLogins.clear().forEach { it.cancel() }
-        downloads.clear()
+        downloads.clear().forEach { it.drop() }
         popup?.destroy()
         popup = null
         web.destroy()
@@ -295,6 +298,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     private fun startAfresh(loads: Boolean = false, byPage: Boolean = false) {
         contextEpoch.invalidate()
         freshNavigation.cancel()
+        cancelPageExport?.invoke()
         fullscreenActivation.clear()
         if (loads) {
             pageToolsGeneration++
@@ -317,6 +321,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     private fun fail(what: Problem) {
         contextEpoch.invalidate()
         freshNavigation.cancel()
+        cancelPageExport?.invoke()
         fullscreenActivation.clear()
         failedUrl = what.url
         problem = what
@@ -529,6 +534,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             contextEpoch.invalidate()
+            cancelPageExport?.invoke()
             fullscreenActivation.clear()
             if (url != null && blockedSignIn(url)) {
                 view.stopLoading()
@@ -706,7 +712,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
                 }
             }
             probe.setDownloadListener { url, userAgent, disposition, type, size ->
-                download(url, userAgent, disposition, type, size)
+                download(url, userAgent, disposition, type, size, source = probe)
                 done()
             }
             (resultMsg.obj as WebView.WebViewTransport).webView = probe
@@ -717,19 +723,40 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
 
     // ── downloads ────────────────────────────────────────────────────
 
-    private fun download(url: String, userAgent: String?, disposition: String?, type: String?, size: Long) {
+    private fun download(url: String, userAgent: String?, disposition: String?, type: String?, size: Long, source: WebView = web) {
         if (!isCurrent()) return
-        failedUrl = url // Not a page to come back to.
+        val generated = url.startsWith("blob:") || url.startsWith("data:")
+        if ((url.startsWith("data:") && url.length > PageExport.MAX_ENCODED) ||
+            (url.startsWith("blob:") && url.length > 8192)) {
+            host.pageExportFailed(this, R.string.download_blob_big)
+            return
+        }
+        if (generated && ((url.startsWith("data:") && url.indexOf(',') !in 5 until PageExport.HEADER_MAX) ||
+                (type?.length ?: 0) > PageExport.HEADER_MAX)) {
+            host.pageExportFailed(this, R.string.download_blob_failed)
+            return
+        }
+        // Do not keep a potentially huge data URL as a failed page address.
+        if (!generated) failedUrl = url // Not a page to come back to.
         loading = -1
         host.onTabChanged(this)
-        val at = Address.parse(url)
+        val at = if (generated) null else Address.parse(url)
         val own = Address.parse(site.url)!!.base
         val file = when {
-            url.startsWith("blob:") -> blob(url, type, own)
+            url.startsWith("blob:") -> {
+                // A temporary popup has no durable document to retrieve this object from.
+                // Never read a blob in a different WebView, even one sharing site storage.
+                val page = source.url
+                if (source !== web || page == null || !Address.sameOrigin(url.removePrefix("blob:"), page)) {
+                    host.pageExportFailed(this, R.string.download_blob_failed)
+                    return
+                }
+                blob(url, disposition, type, own, page)
+            }
             url.startsWith("data:") -> {
                 val kind = type?.ifEmpty { null } ?: DownloadRules.dataType(url)
-                val name = Downloads.nameFor("", null, kind)
-                FileOffer(name, kind, DownloadRules.dataSize(url), own, start = { host.saveDataUrl(url, name) })
+                val name = Downloads.nameFor("", disposition?.takeIf { it.length <= 8192 }, kind)
+                dataOffer(url, source, name, kind, own)
             }
             at != null -> {
                 val name = Downloads.nameFor(url, disposition, type)
@@ -757,63 +784,152 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         downloads.answer(file, yes).forEach { if (yes && it.current()) it.start() else it.drop() }
     }
 
+    /** Data addresses already contain their bytes, but still hold the exact page's consent. */
+    private fun dataOffer(url: String, source: WebView, name: String, kind: String?, own: String): FileOffer {
+        val size = DownloadRules.dataSize(url)
+        val generation = pageToolsGeneration
+        val page = web.url
+        val deadline = SystemClock.elapsedRealtime() + PageExport.TIME_MS
+        val token = Any()
+        var payload: String? = url
+        var failure = R.string.download_blob_changed
+        lateinit var cancel: () -> Unit
+        cancel = {
+            payload = null
+            PageExport.release(token)
+            if (cancelPageExport === cancel) cancelPageExport = null
+        }
+        fun prepare() {
+            if (source !== web || page == null) { cancel(); return }
+            if (!PageExport.reserve(token)) { failure = R.string.download_blob_busy; cancel(); return }
+            cancelPageExport = cancel
+            web.postDelayed({ if (cancelPageExport === cancel) cancel() }, PageExport.TIME_MS)
+        }
+        fun start() {
+            val data = payload
+            cancel()
+            if (data == null || !isCurrent() || web.url != page || pageToolsGeneration != generation ||
+                SystemClock.elapsedRealtime() >= deadline) {
+                host.pageExportFailed(this, failure)
+            } else if (DownloadRules.isInstallable(name, DownloadRules.dataType(data)) && !DownloadRules.isInstallable(name, kind)) {
+                host.pageExportFailed(this, R.string.download_blob_failed)
+            } else host.saveDataUrl(data, name)
+        }
+        return FileOffer(name, kind, size, own, ::prepare, ::start, cancel)
+    }
+
     /**
      * blob: files exist only inside the page. The page is asked to turn one into text, and
      * the app then collects that text in pieces. The page gets no way to call the app. The
      * asking is done at once, as pages often throw the file away right after offering it.
      */
-    private fun blob(url: String, type: String?, own: String): FileOffer {
-        val name = Downloads.nameFor("", null, type)
+    private fun blob(url: String, disposition: String?, type: String?, own: String, page: String): FileOffer {
+        val name = Downloads.nameFor("", disposition?.takeIf { it.length <= 8192 }, type)
+        val generation = pageToolsGeneration
+        val state = BlobRead(generation, page, SystemClock.elapsedRealtime())
         val key = "window['_sy${UUID.randomUUID().toString().replace("-", "")}']"
-        val text = StringBuilder()
+        var prepared = false
+        var failure = R.string.download_blob_changed
+        var reported = false
+        lateinit var cancel: () -> Unit
 
-        fun drop() = web.evaluateJavascript("delete $key", null)
-
-        fun finish(failure: Int?) {
-            if (!isCurrent()) return
-            drop()
-            if (failure != null) host.downloadFailed(failure) else host.saveDataUrl(text.toString(), name)
+        fun sameDocument() = isCurrent() && web.url == page && pageToolsGeneration == generation
+        fun live() = sameDocument() && state.live(pageToolsGeneration, web.url, SystemClock.elapsedRealtime())
+        fun report(res: Int) {
+            if (reported || !isCurrent()) return
+            reported = true
+            host.pageExportFailed(this, res)
         }
-
-        fun collect(length: Int) {
-            if (!isCurrent()) return
-            if (text.length >= length) return finish(null)
-            web.evaluateJavascript("$key.d.substr(${text.length}, $BLOB_PIECE)") { result ->
-                val piece = jsText(result)
-                if (piece.isNullOrEmpty()) finish(R.string.download_blob_failed) else { text.append(piece); collect(length) }
+        fun terminal(res: Int?, data: String? = null) {
+            if (!state.finish()) return
+            if (cancelPageExport === cancel) cancelPageExport = null
+            PageExport.release(state)
+            if (prepared && sameDocument()) {
+                try { web.evaluateJavascript("delete $key", null) } catch (_: RuntimeException) { }
+            }
+            if (res != null) {
+                failure = res
+                if (state.approved) report(res)
+            } else if (data != null && sameDocument()) {
+                host.saveDataUrl(data, name)
             }
         }
-
-        fun poll(triesLeft: Int) {
-            if (!isCurrent()) return
-            web.evaluateJavascript("$key ? $key.s + ':' + ($key.d || '').length : 'bad:0'") { result ->
-                val answer = jsText(result).orEmpty().split(':')
-                when {
-                    answer[0] == "ok" -> collect(answer.getOrNull(1)?.toIntOrNull() ?: 0)
-                    answer[0] == "big" -> finish(R.string.download_blob_big)
-                    answer[0] == "wait" && triesLeft > 0 -> web.postDelayed({ poll(triesLeft - 1) }, 200)
-                    else -> finish(R.string.download_blob_failed)
+        cancel = { terminal(R.string.download_blob_changed) }
+        fun check(): Boolean {
+            if (live()) return true
+            terminal(if (sameDocument()) R.string.download_blob_failed else R.string.download_blob_changed)
+            return false
+        }
+        fun collect() {
+            if (!check()) return
+            if (state.remaining == 0) {
+                val data = state.data()
+                val actual = data?.let(PageExport::blobType)
+                // Don't bypass app-download confirmation under an earlier generic name.
+                if (data == null || actual == null ||
+                    (DownloadRules.isInstallable(name, actual) && !DownloadRules.isInstallable(name, type))) {
+                    terminal(R.string.download_blob_failed)
+                } else terminal(null, data)
+                return
+            }
+            try {
+                web.evaluateJavascript("$key.d.substr(${state.offset}, ${PageExport.PIECE})") { result ->
+                    if (!check()) return@evaluateJavascript
+                    if (result == null || result.length > PageExport.PIECE * 6 + 2 || !state.append(jsText(result))) terminal(R.string.download_blob_failed)
+                    else collect()
                 }
-            }
+            } catch (_: RuntimeException) { terminal(R.string.download_blob_failed) }
         }
-
-        fun prepare() = web.evaluateJavascript(
-            """
-            (function () {
-              $key = {s: 'wait'};
-              fetch(${JSONObject.quote(url)}).then(function (r) { return r.blob(); }).then(function (b) {
-                if (b.size > $BLOB_MAX) { $key = {s: 'big'}; return; }
-                var r = new FileReader();
-                r.onload = function () { $key = {s: 'ok', d: r.result}; };
-                r.onerror = function () { $key = {s: 'bad'}; };
-                r.readAsDataURL(b);
-              }).catch(function () { $key = {s: 'bad'}; });
-            })()
-            """.trimIndent(),
-            null,
-        )
-
-        return FileOffer(name, type, 0, own, ::prepare, start = { poll(150) }, ::drop)
+        fun poll() {
+            if (!check()) return
+            try {
+                web.evaluateJavascript("$key ? $key.s + ':' + ($key.d || '').length : 'bad:0'") { result ->
+                    if (!check()) return@evaluateJavascript
+                    val answer = result?.takeIf { it.length <= 64 }?.let(::jsText).orEmpty().split(':')
+                    when (answer[0]) {
+                        "ok" -> if (state.begin(answer.getOrNull(1)?.toIntOrNull() ?: 0)) collect()
+                            else terminal(R.string.download_blob_failed)
+                        "big" -> terminal(R.string.download_blob_big)
+                        "wait" -> web.postDelayed(::poll, 200)
+                        else -> terminal(R.string.download_blob_failed)
+                    }
+                }
+            } catch (_: RuntimeException) { terminal(R.string.download_blob_failed) }
+        }
+        fun prepare() {
+            if (!check()) return
+            // One bounded pending generated payload across tabs, not many 20 MiB strings.
+            if (!PageExport.reserve(state)) { terminal(R.string.download_blob_busy); return }
+            cancelPageExport = cancel
+            prepared = true
+            web.postDelayed({ if (cancelPageExport === cancel) terminal(R.string.download_blob_failed) }, PageExport.TIME_MS)
+            try {
+                web.evaluateJavascript(
+                    """
+                    (function () {
+                      if (location.href !== ${JSONObject.quote(page)}) return;
+                      $key = {s: 'wait'};
+                      fetch(${JSONObject.quote(url)}).then(function (r) { return r.blob(); }).then(function (b) {
+                        if (!$key) return;
+                        if (b.size > ${PageExport.MAX_BYTES}) { $key = {s: 'big'}; return; }
+                        var r = new FileReader();
+                        r.onload = function () { if ($key) $key = {s: 'ok', d: r.result}; };
+                        r.onerror = function () { if ($key) $key = {s: 'bad'}; };
+                        r.readAsDataURL(b);
+                      }).catch(function () { if ($key) $key = {s: 'bad'}; });
+                    })()
+                    """.trimIndent(), null,
+                )
+            } catch (_: RuntimeException) { terminal(R.string.download_blob_failed) }
+        }
+        fun start() {
+            if (state.approved) return
+            if (!state.approve()) { report(failure); return }
+            if (check()) poll()
+        }
+        // Discard explicitly declined offers without reporting a failure.
+        fun drop() { terminal(null) }
+        return FileOffer(name, type, 0, own, ::prepare, ::start, ::drop)
     }
 
     private fun jsText(result: String?): String? = try {
@@ -823,8 +939,6 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     }
 
     private companion object {
-        const val BLOB_MAX = 20 * 1024 * 1024
-        const val BLOB_PIECE = 1024 * 1024
         val enterKeys = setOf(KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_DPAD_CENTER)
 
         fun freshJs(url: String, from: String) = """

@@ -992,6 +992,15 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     override fun downloadFailed(messageRes: Int) = onDownloadResult(getString(messageRes), ok = false)
 
+    override fun pageExportFailed(tab: SiteTab, messageRes: Int) {
+        if (!tab.isCurrent()) return
+        if (shown !== tab) return downloadFailed(messageRes)
+        val site = tab.site
+        downloadBar.show(getString(messageRes), R.string.external_browser_open, {
+            if (shown === tab && tab.isCurrent()) confirmBrowser(site)
+        }, onClose = { downloadBar.hide() })
+    }
+
     override fun onDownloadProgress(text: String?) {
         if (text == null) downloadBar.hide() else downloadBar.show(text, R.string.cancel, { Downloads.cancelAll() })
     }

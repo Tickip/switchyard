@@ -203,7 +203,8 @@ broader access, especially over HTTP.
 ### Limits
 
 Downloads stop if Android ends the app; page-generated files are limited
-to 20 MB. Forgetting a saved login may not end an existing page session
+to 20 MiB, must remain in their source document and may fail if revoked or
+blocked by site policy. Forgetting a saved login may not end an existing page session
 until Switchyard is completely closed. [Full limits](docs/usage-and-security.md#limits).
 
 ## Build

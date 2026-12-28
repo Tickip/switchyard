@@ -1,0 +1,14 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src 'none'">
+<title>Content security policy export fixture</title>
+<h1>Content security policy export fixture</h1>
+<p>The page permits its own inline test script, but blocks fetch, including
+the fetch used to recover a blob. Switchyard must not relax this policy.</p>
+<a id="blob" download="switchyard-csp.csv">Export policy-limited CSV</a>
+<script>
+  document.getElementById("blob").href = URL.createObjectURL(
+    new Blob(["Demo,42\n"], {type:"text/csv"})
+  );
+</script>
