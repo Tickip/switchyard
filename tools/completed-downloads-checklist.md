@@ -12,9 +12,13 @@ authorized test emulator or phone with fictional loopback fixtures only.
   permission, a URL/cookie/header, or another file. Use a synthetic receiver
   under test control if inspecting grants. No actual external recipient needed.
 - Create a supported synthetic installable-file name/type and an unknown
-  binary type; completed options must omit Open in both GitHub and F-Droid
+  binary type, unknown application MIME, and mismatched extension/MIME; completed
+  options must omit Open in both GitHub and F-Droid
   variants. The store build still requires its separate initial download
   confirmation for every file; no installer/provider added.
+- Open Recent downloads or File options, then leave the activity, rotate or
+  change theme. The dismissed dialog cannot subsequently launch a chooser.
+  Only the currently showing, focused dialog can approve its exact row.
 - Delete or change a saved fixture in Android Downloads after completion.
   The app must refuse an outdated/missing row and direct you to Downloads.
 - Run two transfers in parallel and finish one while another remains active:

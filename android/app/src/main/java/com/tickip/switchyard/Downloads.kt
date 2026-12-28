@@ -3,7 +3,6 @@ package com.tickip.switchyard
 import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
@@ -97,11 +96,11 @@ object Downloads {
 
     /** A native picture action uses the same queue, profile, auth and output path. */
     fun startPicture(context: Context, site: Site, picture: ContextTarget.Picture,
-                     userAgent: String?, saved: (Uri) -> Unit) {
+                     userAgent: String?, saved: (CompletedFile) -> Unit) {
         if (ContextTarget.picture(picture.url, site.url) != picture) return
         val from = Source(site, Profiles.cookies(site), LoginStore(context), userAgent)
         run(context, "picture." + picture.kind.extension, onSaved = { file ->
-            if (file.mime.equals(picture.kind.mime, ignoreCase = true)) saved(file.uri)
+            if (file.mime.equals(picture.kind.mime, ignoreCase = true)) saved(file)
         }) { job -> fetch(job, picture.url, from, picture.kind.mime, picture.kind) }
     }
 

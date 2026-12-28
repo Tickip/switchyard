@@ -26,6 +26,7 @@ class SettingsActivity : Activity() {
     // If Android recreates this Activity, never regenerate it or fall back to a full backup.
     private var pendingShare: SiteFile.SanitizedShare? = null
     private var positionDialog: AlertDialog? = null
+    private val completedDialogs by lazy { CompletedDownloadDialogs(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,13 +59,19 @@ class SettingsActivity : Activity() {
                 positionDialog?.setOnDismissListener { positionDialog = null }
             }
         }
-        findViewById<Button>(R.id.recent_downloads).setOnClickListener { CompletedDownloads.showRecent(this) }
+        findViewById<Button>(R.id.recent_downloads).setOnClickListener { completedDialogs.showRecent() }
         setUpForget()
         setUpCrashReports()
         setUpChannelSettings(prefs)
     }
 
+    override fun onPause() {
+        completedDialogs.dismiss()
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        completedDialogs.dismiss()
         positionDialog?.dismiss()
         super.onDestroy()
     }

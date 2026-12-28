@@ -64,10 +64,36 @@ object DownloadRules {
     fun safeCompletedMime(type: String): Boolean =
         type.length <= 127 && type.matches(Regex("[A-Za-z0-9!#&^_.+-]+/[A-Za-z0-9!#&^_.+-]+"))
 
-    /** Never invoke an installer from the generic Open action, including in the store build. */
-    fun mayOpenCompleted(name: String, type: String): Boolean =
-        safeCompletedMime(type) && !isInstallable(name, type) &&
-            !type.equals("application/octet-stream", ignoreCase = true)
+    // Deliberately narrow viewer types. A syntactically valid MIME alone is
+    // not a recognized file, and its exact saved extension must agree.
+    private val viewerTypes = mapOf(
+        "txt" to setOf("text/plain"),
+        "csv" to setOf("text/csv", "text/plain"),
+        "tsv" to setOf("text/tab-separated-values", "text/plain"),
+        "json" to setOf("application/json"),
+        "pdf" to setOf("application/pdf"),
+        "png" to setOf("image/png"),
+        "jpg" to setOf("image/jpeg"),
+        "jpeg" to setOf("image/jpeg"),
+        "gif" to setOf("image/gif"),
+        "webp" to setOf("image/webp"),
+        "bmp" to setOf("image/bmp", "image/x-ms-bmp"),
+        "mp3" to setOf("audio/mpeg"),
+        "wav" to setOf("audio/wav", "audio/x-wav"),
+        "m4a" to setOf("audio/mp4", "audio/x-m4a"),
+        "mp4" to setOf("video/mp4"),
+        "webm" to setOf("video/webm"),
+        "docx" to setOf("application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+        "xlsx" to setOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+        "pptx" to setOf("application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+    )
+
+    /** Never invoke an installer or unknown viewer type from the generic Open action. */
+    fun mayOpenCompleted(name: String, type: String): Boolean {
+        if (!safeCompletedMime(type) || isInstallable(name, type)) return false
+        val extension = name.trimEnd('.', ' ').substringAfterLast('.', "").lowercase()
+        return type.lowercase() in viewerTypes[extension].orEmpty()
+    }
 
     /** The type and size of the file in a data: address; the size is close, not exact. */
     fun dataType(dataUrl: String): String = dataUrl.substringBefore(',').drop("data:".length).substringBefore(';')

@@ -5,7 +5,6 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
-import android.content.ClipData
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.drawable.ColorDrawable
@@ -64,7 +63,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     private var downloadProgressText: String? = null
     private var lastDownloadNotice: DownloadNotice? = null
     private var collectingExport: SiteTab? = null
-    private var downloadOptionsDialog: AlertDialog? = null
+    private val completedDialogs by lazy { CompletedDownloadDialogs(this) }
 
     private lateinit var stage: View
     private lateinit var swipe: SwipeRefreshLayout
@@ -199,8 +198,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         rebuildingChrome = true
         try {
             super.onConfigurationChanged(newConfig)
-            downloadOptionsDialog?.dismiss()
-            downloadOptionsDialog = null
+            completedDialogs.dismiss()
             // No old native confirmation must survive a theme/language change. Keep the live
             // document, print adapter, file chooser gate, downloads and updater owners.
             tabs.values.forEach { it.revokeFullscreenAuthorization() }
@@ -290,8 +288,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        downloadOptionsDialog?.dismiss()
-        downloadOptionsDialog = null
+        completedDialogs.dismiss()
         positionDialog?.dismiss()
         shown?.revokeFullscreenAuthorization()
         fullscreen.hide()
@@ -355,8 +352,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     override fun onPause() {
         onScreen = false
         unregisterPlatformBack()
-        downloadOptionsDialog?.dismiss()
-        downloadOptionsDialog = null
+        completedDialogs.dismiss()
         fullscreen.hide()
         browserDialog?.dismiss()
         browserDialog = null
@@ -381,8 +377,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     override fun onDestroy() {
         unregisterPlatformBack()
-        downloadOptionsDialog?.dismiss()
-        downloadOptionsDialog = null
+        completedDialogs.dismiss()
         fullscreen.hide()
         updates?.onDestroy()
         if (Downloads.listener === this) Downloads.listener = null
@@ -875,7 +870,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     override fun canAsk(tab: SiteTab) = onScreen && !rebuildingChrome && shown === tab && tab.isCurrent() && !fullscreen.isShowing &&
         !links.isUp && !prompter.isUp && !picker.isUp && !pageTools.isMenuUp && positionDialog?.isShowing != true &&
-        appNotice?.isShowing != true && browserDialog?.isShowing != true && downloadOptionsDialog?.isShowing != true
+        appNotice?.isShowing != true && browserDialog?.isShowing != true && !completedDialogs.isShowing
 
     override fun askToOpen(tab: SiteTab, siteId: String?, uri: Uri) {
         val url = uri.toString()
@@ -1031,28 +1026,17 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     override fun downloadPicture(tab: SiteTab, picture: ContextTarget.Picture, stamp: ContextStamp, share: Boolean) {
         if (!onScreen || shown !== tab || tab.contextStamp() != stamp) return
-        Downloads.startPicture(this, tab.site, picture, tab.web.settings.userAgentString) { uri ->
+        Downloads.startPicture(this, tab.site, picture, tab.web.settings.userAgentString) { file ->
             if (!share) return@startPicture
-            // The download is already saved to Downloads. Never send it to
-            // an app if the original document/foreground visit is gone.
-            if (isFinishing || isDestroyed || !hasWindowFocus() || !canAsk(tab) || tab.contextStamp() != stamp) {
+            // The user chose Save and share for this exact picture before the
+            // download. Keep the original document and foreground-visit guard,
+            // then use the same verified-row grant path as ordinary files.
+            if (isFinishing || isDestroyed || !hasWindowFocus() || !canAsk(tab) || tab.contextStamp() != stamp ||
+                !file.mime.equals(picture.kind.mime, ignoreCase = true)) {
                 Toast.makeText(applicationContext, R.string.picture_saved_not_shared, Toast.LENGTH_LONG).show()
                 return@startPicture
             }
-            // Only the URI returned by our completed MediaStore write, not a
-            // website-supplied content URI or access to its private session.
-            try {
-                val intent = Intent(Intent.ACTION_SEND)
-                    .setType(picture.kind.mime)
-                    .putExtra(Intent.EXTRA_STREAM, uri)
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                intent.clipData = ClipData.newUri(contentResolver, getString(R.string.picture_share_label), uri)
-                startActivity(Intent.createChooser(intent, getString(R.string.context_share_image)))
-            } catch (_: ActivityNotFoundException) {
-                Toast.makeText(this, R.string.picture_saved_not_shared, Toast.LENGTH_LONG).show()
-            } catch (_: SecurityException) {
-                Toast.makeText(this, R.string.picture_saved_not_shared, Toast.LENGTH_LONG).show()
-            }
+            CompletedDownloads.launch(this, file, share = true)
         }
     }
 
@@ -1117,8 +1101,8 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     override fun onDownloadResult(text: String, ok: Boolean, file: CompletedFile?) {
         // Keep the latest completed file available; earlier completed rows remain in Settings.
         lastDownloadNotice = if (file != null) DownloadNotice(text, R.string.download_file_options, {
-            if (onScreen && hasWindowFocus() && !fullscreen.isShowing && downloadOptionsDialog?.isShowing != true) {
-                downloadOptionsDialog = CompletedDownloads.showFile(this, file)
+            if (onScreen && hasWindowFocus() && !fullscreen.isShowing && !completedDialogs.isShowing) {
+                completedDialogs.showFile(file)
             }
         }) else DownloadNotice(text, autoDismiss = ok)
         renderDownloadBar()

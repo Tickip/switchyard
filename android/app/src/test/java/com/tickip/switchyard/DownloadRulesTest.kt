@@ -104,13 +104,18 @@ class DownloadRulesTest {
     }
 
     @Test fun completedOpenRequiresExactMediaTypeAndNeverInvokesInstaller() {
-        for (type in listOf("text/plain", "image/png", "application/pdf", "application/json"))
-            assertTrue(type, DownloadRules.mayOpenCompleted("report.txt", type))
+        for ((name, type) in listOf("report.txt" to "text/plain", "report.png" to "image/png",
+            "report.pdf" to "application/pdf", "report.json" to "application/json", "report.JPG" to "image/jpeg"))
+            assertTrue(type, DownloadRules.mayOpenCompleted(name, type))
         for (type in listOf("application/octet-stream", "application/vnd.android.package-archive",
-            "application/xapk-package-archive", "*/*", "text/*", "text/plain; charset=utf-8", "text/plain\nextra"))
+            "application/xapk-package-archive", "application/x-unknown", "*/*", "text/*",
+            "text/plain; charset=utf-8", "text/plain\nextra", "image/png"))
             assertFalse(type, DownloadRules.mayOpenCompleted("report.txt", type))
         assertFalse(DownloadRules.mayOpenCompleted("report.apk", "text/plain"))
         assertFalse(DownloadRules.mayOpenCompleted("report.APK.", "image/png"))
+        assertFalse(DownloadRules.mayOpenCompleted("report.unknown", "application/x-unknown"))
+        assertFalse(DownloadRules.mayOpenCompleted("report.png", "application/pdf"))
+        assertFalse(DownloadRules.mayOpenCompleted("report.svg", "image/svg+xml"))
         assertTrue(DownloadRules.safeCompletedMime("application/octet-stream"))
         assertFalse(DownloadRules.safeCompletedMime("text/*"))
     }

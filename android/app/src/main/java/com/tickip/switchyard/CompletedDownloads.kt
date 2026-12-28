@@ -55,59 +55,18 @@ internal object CompletedDownloads {
         }
     } catch (_: Exception) { null }
 
-    private fun stillAvailable(activity: Activity, file: CompletedFile): Boolean =
+    fun snapshot(): List<CompletedFile> = recent.toList()
+
+    fun available(activity: Activity, file: CompletedFile): Boolean =
         file in recent && read(activity.contentResolver, file.uri, file.size) == file
 
-    private fun unavailable(activity: Activity) {
+    fun unavailable(activity: Activity) {
         Toast.makeText(activity, R.string.download_file_unavailable, Toast.LENGTH_LONG).show()
     }
 
-    fun showRecent(activity: Activity) {
-        if (activity.isFinishing || activity.isDestroyed) return
-        val files = recent.toList()
-        if (files.isEmpty()) {
-            Toast.makeText(activity, R.string.download_recent_empty, Toast.LENGTH_LONG).show()
-            return
-        }
-        val labels = files.map { file ->
-            activity.getString(R.string.download_recent_item, activity.displayLabel(file.name),
-                Formatter.formatFileSize(activity, file.size))
-        }.toTypedArray()
-        AlertDialog.Builder(activity)
-            .setTitle(R.string.download_recent)
-            .setItems(labels) { _, index -> showFile(activity, files[index]) }
-            .setNegativeButton(R.string.close, null)
-            .show()
-    }
-
-    fun showFile(activity: Activity, file: CompletedFile): AlertDialog? {
-        if (activity.isFinishing || activity.isDestroyed || !stillAvailable(activity, file)) {
-            unavailable(activity)
-            return null
-        }
-        val canOpen = DownloadRules.mayOpenCompleted(file.name, file.mime)
-        val text = activity.getString(R.string.download_file_details, activity.displayLabel(file.name),
-            Formatter.formatFileSize(activity, file.size), file.mime)
-        val builder = AlertDialog.Builder(activity)
-            .setTitle(R.string.download_file_options)
-            .setMessage(if (canOpen) text else text + "\n\n" + activity.getString(R.string.download_file_open_disabled))
-            .setNegativeButton(R.string.close, null)
-        if (canOpen) {
-            builder.setPositiveButton(R.string.download_file_open) { _, _ -> launch(activity, file, share = false) }
-            builder.setNeutralButton(R.string.download_file_share) { _, _ -> launch(activity, file, share = true) }
-        } else builder.setPositiveButton(R.string.download_file_share) { _, _ -> launch(activity, file, share = true) }
-        return builder.show().also { dialog ->
-            for (which in listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEUTRAL)) {
-                val button = dialog.getButton(which) ?: continue
-                button.filterTouchesWhenObscured = true
-                button.isEnabled = false
-                button.postDelayed({ button.isEnabled = true }, 700)
-            }
-        }
-    }
-
-    private fun launch(activity: Activity, file: CompletedFile, share: Boolean) {
-        if (activity.isFinishing || activity.isDestroyed || !stillAvailable(activity, file) ||
+    /** Sole URI-grant path for file options and the already-confirmed context picture action. */
+    fun launch(activity: Activity, file: CompletedFile, share: Boolean) {
+        if (activity.isFinishing || activity.isDestroyed || !available(activity, file) ||
             (!share && !DownloadRules.mayOpenCompleted(file.name, file.mime))) {
             unavailable(activity)
             return
@@ -125,5 +84,77 @@ internal object CompletedDownloads {
         } catch (_: SecurityException) {
             unavailable(activity)
         }
+    }
+}
+
+/** Exact native dialog owner, dismissed by its Activity on pause, destruction or chrome rebuild. */
+internal class CompletedDownloadDialogs(private val activity: Activity) {
+    private var dialog: AlertDialog? = null
+    val isShowing: Boolean get() = dialog?.isShowing == true
+
+    fun dismiss() {
+        val old = dialog
+        dialog = null
+        old?.dismiss()
+    }
+
+    private fun focused(candidate: android.content.DialogInterface): Boolean =
+        dialog === candidate && dialog?.isShowing == true &&
+            dialog?.window?.decorView?.hasWindowFocus() == true && !activity.isFinishing && !activity.isDestroyed
+
+    private fun show(builder: AlertDialog.Builder, protectActions: Boolean = false) {
+        if (activity.isFinishing || activity.isDestroyed) return
+        dismiss()
+        val box = builder.create()
+        box.setOnDismissListener { if (dialog === box) dialog = null }
+        dialog = box
+        box.show()
+        if (protectActions) {
+            for (which in listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEUTRAL)) {
+                val button = box.getButton(which) ?: continue
+                button.filterTouchesWhenObscured = true
+                button.isEnabled = false
+                button.postDelayed({ if (dialog === box && box.isShowing) button.isEnabled = true }, 700)
+            }
+        }
+    }
+
+    fun showRecent() {
+        if (activity.isFinishing || activity.isDestroyed) return
+        val files = CompletedDownloads.snapshot()
+        if (files.isEmpty()) {
+            Toast.makeText(activity, R.string.download_recent_empty, Toast.LENGTH_LONG).show()
+            return
+        }
+        val labels = files.map { file ->
+            activity.getString(R.string.download_recent_item, activity.displayLabel(file.name),
+                Formatter.formatFileSize(activity, file.size))
+        }.toTypedArray()
+        show(AlertDialog.Builder(activity)
+            .setTitle(R.string.download_recent)
+            .setItems(labels) { owner, index -> if (focused(owner)) showFile(files[index]) }
+            .setNegativeButton(R.string.close, null))
+    }
+
+    fun showFile(file: CompletedFile) {
+        if (activity.isFinishing || activity.isDestroyed || !CompletedDownloads.available(activity, file)) {
+            CompletedDownloads.unavailable(activity)
+            return
+        }
+        val canOpen = DownloadRules.mayOpenCompleted(file.name, file.mime)
+        val text = activity.getString(R.string.download_file_details, activity.displayLabel(file.name),
+            Formatter.formatFileSize(activity, file.size), file.mime)
+        val builder = AlertDialog.Builder(activity)
+            .setTitle(R.string.download_file_options)
+            .setMessage(if (canOpen) text else text + "\n\n" + activity.getString(R.string.download_file_open_disabled))
+            .setNegativeButton(R.string.close, null)
+        fun send(owner: android.content.DialogInterface, share: Boolean) {
+            if (focused(owner)) CompletedDownloads.launch(activity, file, share)
+        }
+        if (canOpen) {
+            builder.setPositiveButton(R.string.download_file_open) { owner, _ -> send(owner, false) }
+            builder.setNeutralButton(R.string.download_file_share) { owner, _ -> send(owner, true) }
+        } else builder.setPositiveButton(R.string.download_file_share) { owner, _ -> send(owner, true) }
+        show(builder, protectActions = true)
     }
 }
