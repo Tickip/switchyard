@@ -58,6 +58,7 @@ class SettingsActivity : Activity() {
                 positionDialog?.setOnDismissListener { positionDialog = null }
             }
         }
+        findViewById<Button>(R.id.recent_downloads).setOnClickListener { CompletedDownloads.showRecent(this) }
         setUpForget()
         setUpCrashReports()
         setUpChannelSettings(prefs)

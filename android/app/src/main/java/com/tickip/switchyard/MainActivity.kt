@@ -59,6 +59,12 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     private lateinit var fullscreen: FullscreenView
     private var updates: ChannelUpdates? = null
     private lateinit var downloadBar: Bar
+    private data class DownloadNotice(val text: String, val actionRes: Int? = null,
+                                      val action: () -> Unit = {}, val autoDismiss: Boolean = false)
+    private var downloadProgressText: String? = null
+    private var lastDownloadNotice: DownloadNotice? = null
+    private var collectingExport: SiteTab? = null
+    private var downloadOptionsDialog: AlertDialog? = null
 
     private lateinit var stage: View
     private lateinit var swipe: SwipeRefreshLayout
@@ -193,6 +199,8 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         rebuildingChrome = true
         try {
             super.onConfigurationChanged(newConfig)
+            downloadOptionsDialog?.dismiss()
+            downloadOptionsDialog = null
             // No old native confirmation must survive a theme/language change. Keep the live
             // document, print adapter, file chooser gate, downloads and updater owners.
             tabs.values.forEach { it.revokeFullscreenAuthorization() }
@@ -282,6 +290,8 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        downloadOptionsDialog?.dismiss()
+        downloadOptionsDialog = null
         positionDialog?.dismiss()
         shown?.revokeFullscreenAuthorization()
         fullscreen.hide()
@@ -345,6 +355,8 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     override fun onPause() {
         onScreen = false
         unregisterPlatformBack()
+        downloadOptionsDialog?.dismiss()
+        downloadOptionsDialog = null
         fullscreen.hide()
         browserDialog?.dismiss()
         browserDialog = null
@@ -369,6 +381,8 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     override fun onDestroy() {
         unregisterPlatformBack()
+        downloadOptionsDialog?.dismiss()
+        downloadOptionsDialog = null
         fullscreen.hide()
         updates?.onDestroy()
         if (Downloads.listener === this) Downloads.listener = null
@@ -860,7 +874,8 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     }
 
     override fun canAsk(tab: SiteTab) = onScreen && !rebuildingChrome && shown === tab && tab.isCurrent() && !fullscreen.isShowing &&
-        !links.isUp && !prompter.isUp && !picker.isUp && !pageTools.isMenuUp && positionDialog?.isShowing != true && appNotice?.isShowing != true && browserDialog?.isShowing != true
+        !links.isUp && !prompter.isUp && !picker.isUp && !pageTools.isMenuUp && positionDialog?.isShowing != true &&
+        appNotice?.isShowing != true && browserDialog?.isShowing != true && downloadOptionsDialog?.isShowing != true
 
     override fun askToOpen(tab: SiteTab, siteId: String?, uri: Uri) {
         val url = uri.toString()
@@ -1046,25 +1061,65 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     override fun saveDataUrl(dataUrl: String, name: String) = Downloads.saveDataUrl(this, dataUrl, name)
 
-    override fun downloadFailed(messageRes: Int) = onDownloadResult(getString(messageRes), ok = false)
+    override fun downloadFailed(messageRes: Int) = onDownloadResult(getString(messageRes), ok = false, file = null)
 
     override fun pageExportFailed(tab: SiteTab, messageRes: Int) {
         if (!tab.isCurrent()) return
         if (shown !== tab) return downloadFailed(messageRes)
         val site = tab.site
-        downloadBar.show(getString(messageRes), R.string.external_browser_open, {
+        lastDownloadNotice = DownloadNotice(getString(messageRes), R.string.external_browser_open, {
             if (shown === tab && tab.isCurrent()) confirmBrowser(site)
-        }, onClose = { downloadBar.hide() })
+        })
+        renderDownloadBar()
+    }
+
+    override fun pageExportProgress(tab: SiteTab, active: Boolean) {
+        if (active) collectingExport = tab
+        else if (collectingExport === tab) collectingExport = null
+        renderDownloadBar()
+    }
+
+    private fun cancelDownloads() {
+        // The bounded page-generated collector may not have entered the native
+        // download queue yet. Stop its exact pending owner as well.
+        tabs.values.toList().forEach { it.cancelGeneratedExport() }
+        Downloads.cancelAll()
+    }
+
+    private fun renderDownloadBar() {
+        if (isFinishing || isDestroyed || !::downloadBar.isInitialized) return
+        val progress = downloadProgressText ?: collectingExport?.let { getString(R.string.download_collecting) }
+        if (progress != null) {
+            // Concurrent completion/failure cannot hide the active cancellation affordance.
+            downloadBar.show(progress, R.string.cancel, ::cancelDownloads)
+            return
+        }
+        val notice = lastDownloadNotice
+        if (notice == null) downloadBar.hide() else {
+            downloadBar.show(notice.text, notice.actionRes, notice.action, onClose = {
+                if (lastDownloadNotice === notice) lastDownloadNotice = null
+                renderDownloadBar()
+            })
+            if (notice.autoDismiss) downloadBar.afterAWhile {
+                if (lastDownloadNotice === notice) lastDownloadNotice = null
+                renderDownloadBar()
+            }
+        }
     }
 
     override fun onDownloadProgress(text: String?) {
-        if (text == null) downloadBar.hide() else downloadBar.show(text, R.string.cancel, { Downloads.cancelAll() })
+        downloadProgressText = text
+        renderDownloadBar()
     }
 
-    /** Good news goes away by itself; a failure stays until it is closed. */
-    override fun onDownloadResult(text: String, ok: Boolean) {
-        downloadBar.show(text, onClose = { downloadBar.hide() })
-        if (ok) downloadBar.afterAWhile { downloadBar.hide() }
+    override fun onDownloadResult(text: String, ok: Boolean, file: CompletedFile?) {
+        // Keep the latest completed file available; earlier completed rows remain in Settings.
+        lastDownloadNotice = if (file != null) DownloadNotice(text, R.string.download_file_options, {
+            if (onScreen && hasWindowFocus() && !fullscreen.isShowing && downloadOptionsDialog?.isShowing != true) {
+                downloadOptionsDialog = CompletedDownloads.showFile(this, file)
+            }
+        }) else DownloadNotice(text, autoDismiss = ok)
+        renderDownloadBar()
     }
 
     // ── SitePicker.Actions ───────────────────────────────────────────

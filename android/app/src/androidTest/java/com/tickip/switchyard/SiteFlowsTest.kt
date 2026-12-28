@@ -408,6 +408,17 @@ class SiteFlowsTest {
                     val actual = context.contentResolver.openInputStream(requireNotNull(downloadUri))!!
                         .bufferedReader().use { it.readText() }
                     assertEquals(payload, actual)
+                    val completed = CompletedDownloads.read(context.contentResolver, requireNotNull(downloadUri),
+                        payload.toByteArray().size.toLong())
+                    assertNotNull("Expected a verified non-pending saved row", completed)
+                    assertEquals(downloadName, completed?.name)
+                    assertEquals("text/plain", completed?.mime)
+                    assertNull(CompletedDownloads.read(context.contentResolver, requireNotNull(downloadUri), 1))
+                    // The app offers actions, but never launches another app on completion alone.
+                    text(label(R.string.download_file_options)).click()
+                    assertTrue(find(By.res("android", "button1")).text.equals(label(R.string.download_file_open), ignoreCase = true))
+                    assertTrue(find(By.res("android", "button3")).text.equals(label(R.string.download_file_share), ignoreCase = true))
+                    find(By.res("android", "button2")).click()
                     assertTrue("Download did not use the site's cookie",
                         a.requests.any { it.path == "/file" && it.cookie.contains("session=A") })
                     assertFalse("Download used another site's cookie",

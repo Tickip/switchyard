@@ -103,6 +103,18 @@ class DownloadRulesTest {
         for (n in listOf("a.zip", "apk", "apk.txt", "a.apk.txt", "")) assertFalse(n, DownloadRules.isInstallable(n, "application/octet-stream"))
     }
 
+    @Test fun completedOpenRequiresExactMediaTypeAndNeverInvokesInstaller() {
+        for (type in listOf("text/plain", "image/png", "application/pdf", "application/json"))
+            assertTrue(type, DownloadRules.mayOpenCompleted("report.txt", type))
+        for (type in listOf("application/octet-stream", "application/vnd.android.package-archive",
+            "application/xapk-package-archive", "*/*", "text/*", "text/plain; charset=utf-8", "text/plain\nextra"))
+            assertFalse(type, DownloadRules.mayOpenCompleted("report.txt", type))
+        assertFalse(DownloadRules.mayOpenCompleted("report.apk", "text/plain"))
+        assertFalse(DownloadRules.mayOpenCompleted("report.APK.", "image/png"))
+        assertTrue(DownloadRules.safeCompletedMime("application/octet-stream"))
+        assertFalse(DownloadRules.safeCompletedMime("text/*"))
+    }
+
     @Test fun readsDataAddresses() {
         assertEquals("text/csv", DownloadRules.dataType("data:text/csv;charset=utf-8;base64,YWJj"))
         assertEquals("", DownloadRules.dataType("data:,abc"))

@@ -29,10 +29,15 @@ object Downloads {
     interface Listener {
         /** [text] is null when nothing is downloading any more. */
         fun onDownloadProgress(text: String?)
-        fun onDownloadResult(text: String, ok: Boolean)
+        fun onDownloadResult(text: String, ok: Boolean, file: CompletedFile? = null)
     }
 
-    private class Job(val name: String, val encodedSize: Int, val work: (Job) -> Unit) {
+    /** A successful promotion may have no safe action if provider metadata could not be verified. */
+    private data class Saved(val file: CompletedFile?)
+    private data class ResultNotice(val text: String, val ok: Boolean, val file: CompletedFile?)
+
+    private class Job(val name: String, val encodedSize: Int, val work: (Job) -> Saved,
+                      val onSaved: ((CompletedFile) -> Unit)?) {
         val cancellation = DownloadCancellation()
         var percent = -1
         fun ensureActive() = cancellation.checkpoint()
@@ -55,7 +60,7 @@ object Downloads {
     // A generated file retains its encoded text until the worker finishes. Keep
     // queued data bounded independently of the HTTP streaming queue.
     private var queuedEncoded = 0L
-    private val unseen = mutableListOf<Pair<String, Boolean>>()
+    private val unseen = ArrayDeque<ResultNotice>()
     @SuppressLint("StaticFieldLeak") // The application context, which lives as long as this does.
     private lateinit var app: Context
 
@@ -64,7 +69,7 @@ object Downloads {
             field = value
             if (value == null) return
             if (line.all.isNotEmpty()) report()
-            unseen.forEach { value.onDownloadResult(it.first, it.second) }
+            unseen.forEach { value.onDownloadResult(it.text, it.ok, it.file) }
             unseen.clear()
         }
 
@@ -95,10 +100,9 @@ object Downloads {
                      userAgent: String?, saved: (Uri) -> Unit) {
         if (ContextTarget.picture(picture.url, site.url) != picture) return
         val from = Source(site, Profiles.cookies(site), LoginStore(context), userAgent)
-        run(context, "picture." + picture.kind.extension) { job ->
-            val uri = fetch(job, picture.url, from, picture.kind.mime, picture.kind)
-            main.post { if (!job.cancellation.cancelled) saved(uri) }
-        }
+        run(context, "picture." + picture.kind.extension, onSaved = { file ->
+            if (file.mime.equals(picture.kind.mime, ignoreCase = true)) saved(file.uri)
+        }) { job -> fetch(job, picture.url, from, picture.kind.mime, picture.kind) }
     }
 
     /** Files the page made itself, handed over as a data: address. */
@@ -111,9 +115,10 @@ object Downloads {
 
     // ── running one ──────────────────────────────────────────────────
 
-    private fun run(context: Context, name: String, encodedSize: Int = 0, work: (Job) -> Unit) {
+    private fun run(context: Context, name: String, encodedSize: Int = 0,
+                    onSaved: ((CompletedFile) -> Unit)? = null, work: (Job) -> Saved) {
         app = context.applicationContext
-        if (queuedEncoded + encodedSize > PageExport.MAX_ENCODED || !line.add(Job(name, encodedSize, work))) {
+        if (queuedEncoded + encodedSize > PageExport.MAX_ENCODED || !line.add(Job(name, encodedSize, work, onSaved))) {
             return tell(app.getString(R.string.download_too_many, app.displayLabel(name)), ok = false)
         }
         queuedEncoded += encodedSize
@@ -124,36 +129,46 @@ object Downloads {
     private fun startNext() {
         val job = line.next() ?: return
         Thread {
-            val failure = try {
+            val result = try {
                 job.ensureActive()
-                job.work(job)
+                val saved = job.work(job)
                 job.ensureActive()
-                null
-            } catch (e: Exception) {
-                e
-            }
-            main.post { finish(job, failure) }
+                Result.success(saved)
+            } catch (e: Exception) { Result.failure(e) }
+            main.post { finish(job, result) }
         }.apply { isDaemon = true; name = "download" }.start()
     }
 
-    private fun finish(job: Job, failure: Exception?) {
+    private fun finish(job: Job, result: Result<Saved>) {
         line.done(job)
         queuedEncoded -= job.encodedSize
         startNext()
         report()
+        // A late cancel after promotion can leave the file in Android Downloads,
+        // but never advertises or grants it to another app.
+        if (job.cancellation.cancelled) return
+        val failure = result.exceptionOrNull()
+        val file = result.getOrNull()?.file
+        val name = app.displayLabel(file?.name ?: job.name)
         val text = when (failure) {
-            null -> app.getString(R.string.download_done, app.displayLabel(job.name))
+            null -> app.getString(if (file == null) R.string.download_done_no_actions else R.string.download_done, name)
             is DownloadCancelled -> return
-            is Failure -> app.getString(failure.messageRes, app.displayLabel(job.name), *failure.args)
-            is SSLException -> app.getString(R.string.download_certificate, app.displayLabel(job.name))
-            else -> app.getString(R.string.download_failed, app.displayLabel(job.name))
+            is Failure -> app.getString(failure.messageRes, name, *failure.args)
+            is SSLException -> app.getString(R.string.download_certificate, name)
+            else -> app.getString(R.string.download_failed, name)
         }
-        tell(text, failure == null)
+        if (file != null) CompletedDownloads.remember(file)
+        tell(text, failure == null, file)
+        // The picture action already has its exact-context consent guard in MainActivity.
+        if (file != null && !job.cancellation.cancelled) job.onSaved?.invoke(file)
     }
 
-    private fun tell(text: String, ok: Boolean) {
+    private fun tell(text: String, ok: Boolean, file: CompletedFile? = null) {
         val l = listener
-        if (l != null) l.onDownloadResult(text, ok) else unseen += text to ok
+        if (l != null) l.onDownloadResult(text, ok, file) else {
+            unseen.addLast(ResultNotice(text, ok, file))
+            while (unseen.size > 20) unseen.removeFirst()
+        }
     }
 
     private fun report() {
@@ -175,7 +190,7 @@ object Downloads {
      * Follows redirects by hand: every step has to be one the site may load from, and only the
      * site's own address gets its login.
      */
-    private fun fetch(job: Job, start: String, from: Source, expectedType: String?, picture: PictureKind? = null): Uri {
+    private fun fetch(job: Job, start: String, from: Source, expectedType: String?, picture: PictureKind? = null): Saved {
         var url = start
         repeat(MAX_REDIRECTS + 1) {
             job.ensureActive()
@@ -278,7 +293,7 @@ object Downloads {
     }
 
     /** Writes to Downloads; the file stays hidden until it is complete, and goes away if it never is. */
-    private fun write(job: Job, input: InputStream, total: Long, maxBytes: Long = Long.MAX_VALUE): Uri {
+    private fun write(job: Job, input: InputStream, total: Long, maxBytes: Long = Long.MAX_VALUE): Saved {
         job.ensureActive()
         val resolver = app.contentResolver
         val values = ContentValues().apply {
@@ -323,7 +338,12 @@ object Downloads {
                     complete = true
                 }) throw DownloadCancelled()
             job.ensureActive()
-            return uri
+            // Use the actual provider-assigned display name/type (including collision suffix),
+            // and only expose a verified, non-pending exact row. A missing lookup cannot
+            // undo successful publication and is reported as saved without actions.
+            val file = CompletedDownloads.read(resolver, uri, done)
+            job.ensureActive()
+            return Saved(file)
         } finally {
             if (!complete) resolver.delete(uri, null, null)
         }

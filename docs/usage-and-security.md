@@ -68,7 +68,10 @@
   not supported by this menu yet. This is not an image malware scanner.
 - **Files.** Upload any kind of file, and download to the phone's Downloads
   folder. The app asks first when a site starts a download by itself, and always
-  for files that can install an app.
+  for files that can install an app. Completed files offer **File options**;
+  choose **Open** or **Share**, then choose an app in Android. Recent downloads
+  in Settings lists up to 20 verified completed files from this app session.
+  It does not send files by itself.
 - **Pull down to refresh** at the very top of a page, with a switch per site.
 - **Page tools.** See the actual address (including whether it is outside the
   saved site’s origin), copy or share it, or open it in the browser. Addresses
@@ -319,7 +322,17 @@ only when you allow it for that site.
   is for all of them, and for whatever the page tries next until you tap it again.
 - **Files that can install an app** (`.apk`, `.apks`, `.apkm`, `.xapk`) always ask, with
   a warning. The app's own updates are separate; see [Updates](../README.md#updates).
-- Three downloads run at once and ten more can wait in line.
+- Three downloads run at once and ten more can wait in line. Progress remains
+  visible while work is active; Cancel also stops an approved page-generated
+  file being collected before it joins the native queue.
+- A completed-file action uses only a verified, published row from Android
+  Downloads and grants temporary read access to the exact file you choose,
+  not to the site's address, browser storage, cookies, or login. The saved row
+  is checked again before opening the chooser. Files changed or removed by
+  Android or another app cannot be reopened from a stale result. Files in
+  Downloads remain under Android/user control and can change after handoff.
+  Open is disabled for installable and unrecognized file types; no installer
+  is started by this feature. The recent list is kept in memory only.
 - The step from 0.1.0 to 0.1.1 removes the old shared cookies, so you log in to
   your sites once more.
 
@@ -500,7 +513,8 @@ the background check described above. The answer is JSON, 64 KB at most:
 
 ### Limits
 
-- A download stops if Android closes the app.
+- A download stops if Android closes the app; background continuation and
+  resumable retries are not yet implemented.
 - Files a page makes itself (some "Export" buttons) can be 20 MiB at most.
   The app uses the cleaned suggested name when WebView supplies one; if not,
   a generic name is used. A generated export must remain in its original

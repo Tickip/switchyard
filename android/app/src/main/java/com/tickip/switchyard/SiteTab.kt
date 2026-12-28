@@ -85,6 +85,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         fun saveDataUrl(dataUrl: String, name: String)
         fun downloadFailed(messageRes: Int)
         fun pageExportFailed(tab: SiteTab, messageRes: Int)
+        fun pageExportProgress(tab: SiteTab, active: Boolean)
     }
 
     var site: Site = site
@@ -178,6 +179,9 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         }
     }
     private var cancelPageExport: (() -> Unit)? = null
+    private var dropPageExport: (() -> Unit)? = null
+
+    fun cancelGeneratedExport() { dropPageExport?.invoke() }
     private var exportEpoch = 0L
     private var exportTapAt: Long? = null
 
@@ -846,7 +850,10 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         fun end(notify: Boolean) {
             payload = null
             PageExport.release(token)
-            if (cancelPageExport === cancel) cancelPageExport = null
+            if (cancelPageExport === cancel) {
+                cancelPageExport = null
+                dropPageExport = null
+            }
             if (downloads.discard(file) && notify && host.pageExportVisible(this)) report(failure)
         }
         cancel = { end(true) }
@@ -854,6 +861,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
             if (source !== web || page == null) { cancel(); return }
             if (!PageExport.reserve(token)) { failure = R.string.download_blob_busy; cancel(); return }
             cancelPageExport = cancel
+            dropPageExport = { end(false) }
             web.postDelayed({ if (cancelPageExport === cancel) cancel() }, PageExport.TIME_MS)
         }
         fun start() {
@@ -906,7 +914,11 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         }
         fun terminal(res: Int?, data: String? = null) {
             if (!state.finish()) return
-            if (cancelPageExport === cancel) cancelPageExport = null
+            if (cancelPageExport === cancel) {
+                cancelPageExport = null
+                dropPageExport = null
+            }
+            if (state.approved) host.pageExportProgress(this, active = false)
             PageExport.release(state)
             val waiting = downloads.discard(file)
             // Only delete our random scratch key, not page data; no capture on the new document.
@@ -967,6 +979,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
             // One bounded pending generated payload across tabs, not many 20 MiB strings.
             if (!PageExport.reserve(state)) { terminal(R.string.download_blob_busy); return }
             cancelPageExport = cancel
+            dropPageExport = { terminal(null) }
             prepared = true
             web.postDelayed({ if (cancelPageExport === cancel) terminal(R.string.download_blob_failed) }, PageExport.TIME_MS)
             try {
@@ -992,7 +1005,10 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
             if (state.approved) return
             if (!healthyExportDocument()) { terminal(R.string.download_blob_changed); report(failure); return }
             if (!state.approve()) { report(failure); return }
-            if (check()) poll()
+            if (check()) {
+                host.pageExportProgress(this, active = true)
+                poll()
+            }
         }
         // Discard explicitly declined offers without reporting a failure.
         fun drop() { terminal(null) }

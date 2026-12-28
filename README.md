@@ -92,6 +92,9 @@ verification where applicable. If it refuses an update, see the
 - **English and Spanish interface.** Choose a language in Android 13 or newer's
   system App languages settings; older devices follow the system language.
 
+Completed files offer **Open** and **Share** after you choose the file and
+then its destination app; Settings also has session-only Recent downloads.
+
 [Full feature and usage guide](docs/usage-and-security.md#what-it-does).
 
 ## FAQ

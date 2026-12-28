@@ -70,6 +70,20 @@
 
         <TextView
             style="@style/Label"
+            android:accessibilityHeading="true"
+            android:text="@string/download_recent" />
+
+        <TextView
+            style="@style/Hint"
+            android:text="@string/download_recent_hint" />
+
+        <Button
+            android:id="@+id/recent_downloads"
+            style="@style/PlainButton"
+            android:text="@string/download_recent" />
+
+        <TextView
+            style="@style/Label"
             android:text="@string/logins_label" />
 
         <TextView

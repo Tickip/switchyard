@@ -355,6 +355,19 @@
         <item quantity="one">Descargando %1$d archivo…</item>
         <item quantity="other">Descargando %1$d archivos…</item>
     </plurals>
+    <string name="download_collecting">Recopilando el archivo de su página original…</string>
+    <string name="download_done_no_actions">Se guardó %1$s en Descargas. Las opciones de archivo no están disponibles; ábrelo desde Descargas de Android.</string>
+    <string name="download_file_options">Opciones del archivo</string>
+    <string name="download_file_details">%1$s\n\nTamaño: %2$s\nTipo: %3$s\n\nElige qué aplicación recibirá este archivo guardado.</string>
+    <string name="download_file_open">Abrir</string>
+    <string name="download_file_share">Compartir</string>
+    <string name="download_file_open_disabled">No se puede abrir un tipo de archivo desconocido o instalable. Puedes gestionarlo desde Descargas de Android.</string>
+    <string name="download_file_unavailable">Este archivo guardado cambió o ya no está disponible. Consulta Descargas de Android.</string>
+    <string name="download_file_no_app">Ninguna aplicación pudo abrir el archivo. Sigue en Descargas de Android.</string>
+    <string name="download_recent">Descargas recientes</string>
+    <string name="download_recent_hint">Abre o comparte hasta 20 archivos completados en esta sesión. Los archivos permanecen en Descargas de Android al cerrar Switchyard.</string>
+    <string name="download_recent_empty">No hay archivos completados y verificados en esta sesión.</string>
+    <string name="download_recent_item">%1$s · %2$s</string>
     <string name="download_done">Se guardó %1$s en Descargas</string>
     <string name="download_failed">No se guardó %1$s: la descarga se interrumpió. Inténtalo de nuevo.</string>
     <string name="download_refused">No se guardó %1$s: el sitio rechazó la descarga (error %2$d).</string>

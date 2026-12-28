@@ -384,6 +384,19 @@
         <item quantity="one">Downloading %1$d file…</item>
         <item quantity="other">Downloading %1$d files…</item>
     </plurals>
+    <string name="download_collecting">Collecting the file from its original page…</string>
+    <string name="download_done_no_actions">Saved %1$s to Downloads. File options are unavailable; open it from Android Downloads.</string>
+    <string name="download_file_options">File options</string>
+    <string name="download_file_details">%1$s\n\nSize: %2$s\nType: %3$s\n\nChoose which app should receive this saved file.</string>
+    <string name="download_file_open">Open</string>
+    <string name="download_file_share">Share</string>
+    <string name="download_file_open_disabled">Open is unavailable for unrecognized or installable file types. You can manage the file from Android Downloads.</string>
+    <string name="download_file_unavailable">This saved file changed or is no longer available. Check Android Downloads.</string>
+    <string name="download_file_no_app">No app could open the file. It remains in Android Downloads.</string>
+    <string name="download_recent">Recent downloads</string>
+    <string name="download_recent_hint">Open or share up to 20 completed files from this app session. The files stay in Android Downloads after Switchyard closes.</string>
+    <string name="download_recent_empty">No verified completed files in this app session.</string>
+    <string name="download_recent_item">%1$s · %2$s</string>
     <string name="download_done">Saved %1$s to Downloads</string>
     <string name="download_failed">%1$s wasn\'t saved: the download broke off. Try again.</string>
     <string name="download_refused">%1$s wasn\'t saved: the site refused it (error %2$d).</string>

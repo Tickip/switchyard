@@ -60,6 +60,15 @@ object DownloadRules {
         type?.substringBefore(';')?.trim()?.lowercase() in appTypes ||
             name.trimEnd('.', ' ').substringAfterLast('.', "").lowercase() in appEndings
 
+    /** Exact safe provider media type; never a wildcard or injected intent type. */
+    fun safeCompletedMime(type: String): Boolean =
+        type.length <= 127 && type.matches(Regex("[A-Za-z0-9!#&^_.+-]+/[A-Za-z0-9!#&^_.+-]+"))
+
+    /** Never invoke an installer from the generic Open action, including in the store build. */
+    fun mayOpenCompleted(name: String, type: String): Boolean =
+        safeCompletedMime(type) && !isInstallable(name, type) &&
+            !type.equals("application/octet-stream", ignoreCase = true)
+
     /** The type and size of the file in a data: address; the size is close, not exact. */
     fun dataType(dataUrl: String): String = dataUrl.substringBefore(',').drop("data:".length).substringBefore(';')
 
