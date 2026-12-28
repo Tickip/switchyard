@@ -59,6 +59,7 @@ class SettingsActivity : Activity() {
             }
         }
         setUpForget()
+        setUpCrashReports()
         setUpUpdateCheck()
     }
 
@@ -262,6 +263,50 @@ class SettingsActivity : Activity() {
                     logins.forget()
                     keys.forgetAll()
                     toast(R.string.login_forgotten)
+                }
+                .setNegativeButton(R.string.cancel, null)
+                .show()
+        }
+    }
+
+    // ── local crash reports ───────────────────────────────────────────
+
+    private fun setUpCrashReports() {
+        val status = findViewById<TextView>(R.id.crash_report_status)
+        val review = findViewById<Button>(R.id.review_crash_report)
+
+        fun refresh() {
+            val available = LocalCrashReports.read(this) != null
+            status.setText(if (available) R.string.crash_report_available else R.string.crash_report_none)
+            review.isEnabled = available
+        }
+
+        refresh()
+        review.setOnClickListener {
+            val report = LocalCrashReports.read(this)
+            if (report == null) {
+                refresh()
+                return@setOnClickListener
+            }
+            // Share the exact, small, sanitized text seen in this preview, not
+            // a file or a newly generated snapshot. The user chooses the recipient.
+            val preview = report.display()
+            AlertDialog.Builder(this)
+                .setTitle(R.string.crash_report_title)
+                .setMessage(getString(R.string.crash_report_preview, preview))
+                .setPositiveButton(R.string.crash_report_share) { _, _ ->
+                    try {
+                        val share = Intent(Intent.ACTION_SEND)
+                            .setType("text/plain")
+                            .putExtra(Intent.EXTRA_TEXT, preview)
+                        startActivity(Intent.createChooser(share, getString(R.string.crash_report_share)))
+                    } catch (_: ActivityNotFoundException) {
+                        toast(R.string.crash_report_no_receiver)
+                    }
+                }
+                .setNeutralButton(R.string.crash_report_delete) { _, _ ->
+                    if (!LocalCrashReports.clear(this)) toast(R.string.crash_report_delete_failed)
+                    refresh()
                 }
                 .setNegativeButton(R.string.cancel, null)
                 .show()

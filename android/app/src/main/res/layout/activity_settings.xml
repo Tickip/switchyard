@@ -82,6 +82,25 @@
 
         <TextView
             style="@style/Label"
+            android:accessibilityHeading="true"
+            android:text="@string/crash_report_label" />
+
+        <TextView
+            style="@style/Hint"
+            android:text="@string/crash_report_intro" />
+
+        <TextView
+            android:id="@+id/crash_report_status"
+            style="@style/Hint"
+            android:accessibilityLiveRegion="polite" />
+
+        <Button
+            android:id="@+id/review_crash_report"
+            style="@style/PlainButton"
+            android:text="@string/review_crash_report" />
+
+        <TextView
+            style="@style/Label"
             android:text="@string/updates_label" />
 
         <TextView

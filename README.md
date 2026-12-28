@@ -82,6 +82,15 @@ no signing key, password or token is stored in it or its history.
   an explicit **Recover and replace** confirmation rather than merged into a list.
   If an export exceeds those recovery limits, keep the full saved JSON and prepare a
   smaller copy before importing it; the app never silently cuts the existing list short.
+- **Local crash report.** Settings offers the last best-effort report of an
+  uncaught app exception. Review, explicitly share as text with Android's chooser,
+  or delete it. It records release versions (app, Android/API, and WebView selected
+  at app start), a broad exception category and a fixed app-component label.
+  There are no site addresses or names, credentials, keys, raw exception messages,
+  stack traces, logs, or device identifiers. It stays in private, no-backup storage;
+  no automatic report is sent by Switchyard. Native crashes, WebView renderer
+  terminations, and forced process stops may not produce a report. Android's
+  own normal crash handling is unchanged.
 - Follows the phone's light or dark mode.
 
 Switchyard keeps your site list and saved logins on the phone; it does not run

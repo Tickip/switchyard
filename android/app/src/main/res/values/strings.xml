@@ -344,6 +344,19 @@
     <string name="forget">Forget</string>
     <string name="forget_none">There are no saved logins</string>
 
+    <!-- Local crash report -->
+    <string name="crash_report_label">Crash report</string>
+    <string name="crash_report_intro">Switchyard tries to keep a small report of the last uncaught app exception on this phone. It never uploads it. Review it before choosing whether to share.</string>
+    <string name="crash_report_available">A local crash report is available.</string>
+    <string name="crash_report_none">No local crash report is available.</string>
+    <string name="review_crash_report">Review last crash report</string>
+    <string name="crash_report_title">Last local crash report</string>
+    <string name="crash_report_preview">This is the complete report. Only share it if you want to send these details to an app you choose.\n\n%1$s</string>
+    <string name="crash_report_share">Share report</string>
+    <string name="crash_report_delete">Delete report</string>
+    <string name="crash_report_delete_failed">Couldn\'t delete the local report.</string>
+    <string name="crash_report_no_receiver">No app could open sharing.</string>
+
     <!-- Updates -->
     <string name="updates_label">Updates</string>
     <string name="automatic_updates">Automatically check for updates</string>
