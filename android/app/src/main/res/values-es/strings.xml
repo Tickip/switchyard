@@ -99,6 +99,35 @@
     <string name="first_run">Añade tu primer sitio web para empezar. Después podrás añadir más con el botón redondo.</string>
     <string name="name_label">Nombre</string>
     <string name="name_hint">Router</string>
+    <string name="site_icon_title">Icono del sitio</string>
+    <string name="site_icon_letter">Letra o cifra</string>
+    <string name="site_icon_letter_hint">Automática a partir del nombre del sitio</string>
+    <string name="site_icon_color">Color del icono</string>
+    <string name="site_icon_pick">Elegir una imagen</string>
+    <string name="site_icon_remove">Usar una letra en su lugar</string>
+    <string name="site_icon_letter_active">Se usan la letra y el color</string>
+    <string name="site_icon_picture_active">Se usa una imagen, con la letra como alternativa</string>
+    <string name="site_icon_loading">Leyendo imagen seleccionada…</string>
+    <string name="site_icon_timeout">Se agotó el tiempo de lectura de la imagen. Tu icono anterior no ha cambiado.</string>
+    <string name="site_icon_unavailable">La imagen seleccionada no se puede leer en este momento. Tu icono anterior no ha cambiado.</string>
+    <string name="site_icon_invalid">No se pudo leer la imagen. Elige un PNG o JPEG de hasta 8 MiB y 4096 píxeles por lado (12 millones de píxeles en total).</string>
+    <string name="site_icon_changed">Esta entrada guardada cambió. Vuelve a abrir su editor antes de guardar.</string>
+    <string name="site_icon_repick">La imagen sin guardar no se conservó. Vuelve a elegirla.</string>
+    <string name="site_icon_save_failed">No se pudo guardar la imagen. Inténtalo de nuevo o usa una letra.</string>
+    <string name="site_icon_bad_letter">Introduce una sola letra o cifra, o deja el campo vacío para usar la letra automática.</string>
+    <string name="site_icon_privacy">Las imágenes se copian y redimensionan en este teléfono. El selector de documentos solicita archivos locales, pero el proveedor que elijas puede recuperar sus propios archivos. Switchyard no descarga iconos desde URL de los sitios. Las imágenes y letras personalizadas no se incluyen en las copias de seguridad de la lista. Los accesos directos de la pantalla de inicio muestran el icono elegido fuera de Switchyard. Elige una imagen que no te importe mostrar allí.</string>
+    <string-array name="site_icon_colors">
+        <item>Azul océano</item>
+        <item>Rojo ladrillo</item>
+        <item>Verde bosque</item>
+        <item>Morado</item>
+        <item>Ocre</item>
+        <item>Magenta</item>
+        <item>Azul real</item>
+        <item>Verde azulado</item>
+        <item>Verde oliva</item>
+        <item>Gris pizarra</item>
+    </string-array>
     <string name="address_label">Dirección</string>
     <string name="address_intro">La misma dirección que escribirías en un navegador. Si no empieza por http:// o https://, Switchyard usa HTTPS para sitios de Internet y HTTP para dispositivos de casa.</string>
     <string name="external_browser_label">Usar un navegador externo</string>
@@ -339,10 +368,10 @@
     <string name="download_unknown">No se guardó el archivo: Switchyard no puede descargar desde ese tipo de dirección.</string>
     <string name="settings_title">Ajustes</string>
     <string name="list_label">Tu lista de sitios</string>
-    <string name="list_intro">Conserva una copia de seguridad privada para recuperarla en otro teléfono. Contiene nombres, direcciones completas y ajustes. No se exportan contraseñas ni credenciales, pero las direcciones y etiquetas pueden contener información confidencial. Mantén la copia en privado.</string>
+    <string name="list_intro">Conserva una copia de seguridad privada para recuperarla en otro teléfono. Contiene nombres, direcciones completas y ajustes. No se exportan contraseñas, credenciales, letras personalizadas ni imágenes, pero las direcciones y etiquetas pueden contener información confidencial. Mantén la copia en privado.</string>
     <string name="export_list">Guardar copia de seguridad privada</string>
     <string name="export_private_title">Copia de seguridad privada</string>
-    <string name="export_private_warning">Este archivo contiene los nombres de tus sitios, las URL completas (incluidas rutas, parámetros y fragmentos), las direcciones de inicio de sesión y alertas, y los ajustes. Pueden revelar destinos privados o enlaces con acceso. Mantén el archivo en privado y elige un destino de confianza. Usa la copia depurada si solo quieres compartir los orígenes de los sitios.</string>
+    <string name="export_private_warning">Este archivo contiene los nombres de tus sitios, las URL completas (incluidas rutas, parámetros y fragmentos), las direcciones de inicio de sesión y alertas, y los ajustes. No incluye letras personalizadas ni imágenes. Los nombres y direcciones pueden revelar destinos privados o enlaces con acceso. Mantén el archivo en privado y elige un destino de confianza. Usa la copia depurada si solo quieres compartir los orígenes de los sitios.</string>
     <string name="export_private_save">Guardar copia de seguridad privada</string>
     <string name="export_sanitized_list">Previsualizar una copia depurada para compartir</string>
     <string name="export_sanitized_title">Revisar copia depurada</string>

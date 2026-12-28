@@ -30,7 +30,8 @@ languages fall back to English where there is no app translation.
    and Android string escapes as required. Use real target-language plural
    categories (always other, Spanish one and other). Keep string-array
    item count and order; translate each label without changing its indexed
-   meaning or resource references. Do not translate names,
+   meaning or resource references. In particular, the ten site icon colour
+   labels map to fixed colour indices: do not rearrange them. Do not translate names,
    addresses, filenames, passwords, keys, JSON fields, URLs or protocol values
    supplied by the user or website at runtime.
 4. Keep the distinction between website notification permissions and
@@ -90,8 +91,9 @@ credentials to screenshots, logs or test files. In light and dark mode, at a
 narrow phone width, large font, and with TalkBack/keyboard controls, check:
 
 - Spanish locale in both distributions: first run, list, grouped/searchable
-  picker, editing, all confirmation buttons, back navigation, settings and
-  updater (GitHub only). Check single/plural notifications and downloads.
+  picker, editing (including icon-picker warnings, privacy text and colour
+  labels in their original order), all confirmation buttons, back navigation,
+  settings and updater (GitHub only). Check single/plural notifications and downloads.
 - English XA: long site names, settings paragraphs, multi-button confirmations,
   progress bars, page tools, held-link and picture menus, share/add/replace
   dialogs. Changing theme or language with a context menu open dismisses

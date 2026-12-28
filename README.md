@@ -166,7 +166,8 @@ not supported in Switchyard; that feature remains pending.
 In **Settings**, save the list to a private file and import it on the new
 phone. Android automatic cloud/phone-transfer backup is intentionally
 disabled. The file keeps full addresses and settings but not saved passwords,
-login cookies or alert keys; sign in and re-enter keys again. Full addresses
+login cookies, alert keys, custom icon letters or pictures; sign in and re-enter
+keys again. Full addresses
 and names can themselves contain access tokens. Keep recovery files private.
 
 For sharing instead, choose the **sanitized sharing copy** and review the
