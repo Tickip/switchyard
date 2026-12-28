@@ -93,11 +93,13 @@ on an empty synthetic data document, with network/file/content access
 disabled. It compares scheme/host/port for the accepted subset; compares
 browser-recognized numeric aliases against protected canonical origins;
 and exercises malformed IPv6, Unicode joiners, invalid punycode and malformed
-numeric values. Chromium may accept a context-invalid joiner sequence; the
-app intentionally refuses both the raw Unicode and its equivalent A-label.
+numeric values. Chromium may accept context-invalid joiner sequences or an
+empty A-label; the app intentionally refuses these, whether written as raw
+Unicode or A-label. Excluded inputs must fail both app entry normalization
+and the runtime authority guard, without requiring Chromium to reject them.
 The fixture does not connect to the supplied URLs. Run it on API 29 and
-35/actual current WebView before claiming device parity. No emulator
-or device has been run in the source-only implementation.
+35/actual current WebView before claiming device parity; source review alone
+cannot establish the runtime behavior of the installed ICU and WebView.
 
 On a disposable site list also confirm: old compressed and expanded IPv6
 with distinct profiles remain distinct after restart, ordinary unrelated

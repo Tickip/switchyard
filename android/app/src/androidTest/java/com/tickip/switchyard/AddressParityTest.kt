@@ -75,23 +75,28 @@ class AddressParityTest {
                 assertEquals("http://127.0.0.1:80", actual)
                 assertTrue("Legacy endpoint must stay protected", actual in Address.protectedOrigins(raw))
             }
+            // Rejection outside our accepted subset need not match a browser.
+            // Check both app entry and runtime gates first, independently of
+            // whether this Chromium version accepts an excluded input.
             for (raw in listOf("http://[::::]/", "http://[1:2]/", "http://0x100000000/",
-                "https://xn--.invalid/", "http://09/")) {
-                assertNull(raw, browserOrigin(web, raw))
-                assertNull(raw, Address.normalize(raw))
+                "http://09/", "https://xn--.invalid/", "https://a\u200db.example/",
+                "https://xn--ab-m1t.example/", "http://%65xample.invalid/",
+                "http://user@example.invalid/", "http://example.invalid:0/")) {
+                assertNull("Excluded input must be refused: $raw", Address.normalize(raw))
+                assertFalse("Excluded authority must be unavailable: $raw", Address.safeNetworkUrl(raw))
             }
-            // Android ICU deliberately enables contextual joiner validation.
-            // Chromium versions may accept this invalid joiner sequence; do not
-            // require identical rejection outside the accepted subset. Its
-            // explicit A-label must not bypass the same strict app check.
-            for (raw in listOf("https://a\u200db.example/", "https://xn--ab-m1t.example/")) {
-                browserOrigin(web, raw)?.let { assertEquals(raw, "https://xn--ab-m1t.example:443", it) }
-                assertNull("Context-invalid joiner refused: $raw", Address.normalize(raw))
-                assertFalse("Context-invalid authority unavailable: $raw", Address.safeNetworkUrl(raw))
-            }
-            // Strict subset intentionally refuses these even if the browser accepts them.
-            for (raw in listOf("http://%65xample.invalid/", "http://user@example.invalid/",
-                "http://example.invalid:0/")) assertNull(raw, Address.normalize(raw))
+
+            // Chromium has accepted context-invalid joiners and empty A-labels
+            // on API 35. Observe their canonical form when accepted, without
+            // requiring permissive behavior or matching browser rejection.
+            for ((raw, expected) in listOf(
+                "https://a\u200db.example/" to "https://xn--ab-m1t.example:443",
+                "https://xn--ab-m1t.example/" to "https://xn--ab-m1t.example:443",
+                "https://xn--.invalid/" to "https://xn--.invalid:443",
+                "http://%65xample.invalid/" to "http://example.invalid:80",
+                "http://user@example.invalid/" to "http://example.invalid:80",
+                "http://example.invalid:0/" to "http://example.invalid:0",
+            )) browserOrigin(web, raw)?.let { assertEquals(raw, expected, it) }
         } finally {
             instrumentation.runOnMainSync { web.destroy() }
         }
