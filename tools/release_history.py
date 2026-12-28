@@ -45,6 +45,19 @@ def read_plan(code, name, commit, changelog):
     return {"code": int(code), "name": name, "commit": commit, "notes": notes}
 
 
+def verify_badging(text, code, name):
+    # Both aapt and aapt2 emit this package line from the packaged manifest.
+    lines = [line for line in text.splitlines() if line.startswith("package: ")]
+    if len(lines) != 1:
+        raise RuntimeError("Cannot identify exactly one compiled APK package")
+    fields = re.findall(r"([A-Za-z][A-Za-z0-9]*)='([^']*)'", lines[0])
+    for key, expected in (("name", "com.tickip.switchyard"),
+                          ("versionCode", code), ("versionName", name)):
+        values = [value for field, value in fields if field == key]
+        if values != [expected]:
+            raise RuntimeError(f"Compiled APK {key} differs from the expected release identity")
+
+
 def prepare(work, code, name, commit, changelog):
     plan = read_plan(code, name, commit, changelog)
     (work / VERSION).write_text(json.dumps({"versionCode": plan["code"], "versionName": plan["name"]}) + "\n")
@@ -226,7 +239,7 @@ def verify_complete(api, release, work, names):
         verify_asset(listed[filename], work / filename)
 
 
-def archive(api, work, plan, tag):
+def archive(api, work, plan, tag, prior_alias):
     release = release_at(api, tag)
     existing_ref = ref(api, tag)
     if existing_ref and ref_sha(existing_ref) != plan["commit"]:
@@ -249,6 +262,13 @@ def archive(api, work, plan, tag):
     release = create_draft(api, tag, plan)
     upload_complete(api, release, work, FILES)
     validate_bundle(work, plan)
+    # Upload may be lengthy: repeat the global version and exact compatibility
+    # fingerprint checks immediately before making this draft public as Latest.
+    highest_archive(api, plan)
+    expect_alias(api, prior_alias)
+    current_ref = ref(api, tag)
+    if current_ref and ref_sha(current_ref) != plan["commit"]:
+        raise RuntimeError("Version tag changed while uploading; keep draft unpublished")
     published = api.request("PATCH", f"/releases/{release['id']}", {
         "draft": False, "make_latest": "true",
     })
@@ -466,7 +486,7 @@ def publish(api, work, plan):
         if old_version["versionCode"] >= plan["code"]:
             raise RuntimeError("Version code must exceed the currently published compatibility version")
     expect_alias(api, prior)
-    archive_release = archive(api, work, plan, tag)
+    archive_release = archive(api, work, plan, tag, prior)
     archived = assets(api, archive_release)
     for filename in FILES:
         raw = read_bound_asset(api, tag, archived[filename], filename, (work / filename).stat().st_size)
@@ -479,7 +499,11 @@ def publish(api, work, plan):
 def main(argv):
     op, folder, *args = argv
     work = Path(folder)
-    if op == "plan":
+    if op == "verify-badging":
+        code, name = args
+        verify_badging(sys.stdin.read(), code, name)
+        print("Compiled APK package and version match.")
+    elif op == "plan":
         code, name, commit, changelog = args
         plan = read_plan(code, name, commit, Path(changelog))
         print(f"Local preflight: planned version {plan['name']} ({plan['code']}) at {plan['commit'][:7]}; no build/signing, credentials or network.")

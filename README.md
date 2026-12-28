@@ -565,16 +565,17 @@ tools/release.sh --verify-signed   # explicit local signed verification, no GitH
 tools/release.sh                   # explicitly authorized publication
 ```
 
-It reads `keystore-b64.txt`, `keystore-password.txt` and `github-token.txt`
+Explicit publication reads `keystore-b64.txt`, `keystore-password.txt` and `github-token.txt`
 from `~/.config/switchyard-app/`, outside the repository, and never prints
 them. It checks that the APK carries the release certificate (SHA-256
-`ac0135ec1d7dbd7efe2ddc814335e7c341022e018b97f010cad79904da5dbaed`), then
+`ac0135ec1d7dbd7efe2ddc814335e7c341022e018b97f010cad79904da5dbaed`), and the compiled package/version identity, then
 publishes a complete version-specific release (e.g. `v0.4.3`) with the APK,
 `version.json`, SHA-256 checksums and the dated changelog notes. Then it
 refreshes the rolling `android-latest` APK and version metadata without
-changing the URLs installed clients use. The dry run needs no GitHub token
-or GitHub connection; Gradle runs offline and requires cached dependencies
-and the wrapper distribution. See [release history and recovery](tools/release-history.md).
+changing the URLs installed clients use. The dry run only checks local
+release metadata: it never reads credentials, builds, signs or uses the
+network. Only the separate signed verification mode runs offline Gradle
+and requires its wrapper and dependencies to be cached. See [release history and recovery](tools/release-history.md).
 
 ## License
 

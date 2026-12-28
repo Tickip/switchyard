@@ -121,6 +121,13 @@ echo "Building assembleRelease at ${HEAD_SHA:0:7} ($BRANCH)..."
 unset KEY_PASSWORD
 rm -f "$WORK/switchyard.jks"
 
+# The build must correspond to the clean, pinned preflight source.
+[ "$(git rev-parse HEAD)" = "$HEAD_SHA" ] && [ "$(git symbolic-ref --quiet --short HEAD)" = "$BRANCH" ] && [ -z "$(git status --porcelain)" ] || die "source tree or branch changed during build"
+if [ "$MODE" = publish ]; then
+  REMOTE_SHA="$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)" || die "cannot revalidate remote branch after build"
+  [ "$REMOTE_SHA" = "$HEAD_SHA" ] || die "remote branch changed during build; do not publish"
+fi
+
 APK_BUILT="android/app/build/outputs/apk/release/app-release.apk"
 [ -f "$APK_BUILT" ] || die "no APK at $APK_BUILT"
 cp "$APK_BUILT" "$WORK/$APK_NAME"
@@ -133,6 +140,11 @@ CERTS="$("$APKSIGNER" verify --print-certs "$WORK/$APK_NAME")" || die "apksigner
 GOT="$(printf '%s\n' "$CERTS" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n1)"
 [ "$GOT" = "$CERT_SHA256" ] || die "APK is signed with the wrong key (SHA-256 ${GOT:-none}, want $CERT_SHA256)"
 echo "Signature OK (SHA-256 $GOT)."
+
+AAPT="${BT}aapt2"
+[ -x "$AAPT" ] || AAPT="${BT}aapt"
+[ -x "$AAPT" ] || die "aapt2 or aapt not found under $ANDROID_HOME/build-tools"
+"$AAPT" dump badging "$WORK/$APK_NAME" | python3 tools/release_history.py verify-badging . "$VERSION_CODE" "$VERSION_NAME"
 
 python3 tools/release_history.py prepare "$WORK" "$VERSION_CODE" "$VERSION_NAME" "$HEAD_SHA" CHANGELOG.md
 echo "version.json: $(cat "$WORK/version.json")"
@@ -147,4 +159,5 @@ fi
 # Pass a protected file, not a token argument or environment variable.
 ( umask 077; printf '%s' "$GH_TOKEN" > "$WORK/token" )
 unset GH_TOKEN
+[ "$(git rev-parse HEAD)" = "$HEAD_SHA" ] && [ -z "$(git status --porcelain)" ] || die "source tree changed before publication"
 python3 tools/release_history.py publish "$WORK" "$REPO"

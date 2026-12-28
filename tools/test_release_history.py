@@ -87,6 +87,8 @@ class FakeGitHub:
 
     def asset(self, release, filename, path, mime):
         self.calls.append(("UPLOAD", release["tag_name"] + "/" + filename))
+        if self.on_call:
+            self.on_call("UPLOAD", release["tag_name"] + "/" + filename, None)
         if filename == self.fail_upload:
             raise RuntimeError("simulated upload failure")
         data = path.read_bytes()
@@ -220,7 +222,7 @@ class ReleasesTest(unittest.TestCase):
         higher = dict(self.plan, name="0.4.4", code=9, commit="c" * 40)
         (self.work / rh.VERSION).write_text(json.dumps({"versionCode":9,"versionName":"0.4.4"}))
         (self.work / rh.CHECKSUM).write_text("".join(f"{rh.digest(self.work / n)}  {n}\n" for n in (rh.APK,rh.VERSION)))
-        rh.archive(self.api, self.work, higher, "v0.4.4")
+        rh.archive(self.api, self.work, higher, "v0.4.4", rh.alias_state(self.api))
         rh.prepare(self.work,"8","0.4.3","a"*40,self.changelog)
         self.api.calls.clear()
         with self.assertRaises(RuntimeError):
@@ -313,6 +315,52 @@ class ReleasesTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("no build/signing, credentials or network", result.stdout)
         self.assertFalse(blocked.exists())
+
+
+    def test_compiled_manifest_identity_matches_source(self):
+        valid = "package: name='com.tickip.switchyard' versionCode='8' versionName='0.4.3' platformBuildVersionName='15'\n"
+        rh.verify_badging(valid, "8", "0.4.3")
+        for wrong in (valid.replace("com.tickip.switchyard", "com.other.app"),
+                      valid.replace("versionCode='8'", "versionCode='9'"),
+                      valid.replace("versionName='0.4.3'", "versionName='0.4.4'"),
+                      valid + valid, "not a package", valid.replace("versionCode='8'", "")):
+            with self.assertRaises(RuntimeError):
+                rh.verify_badging(wrong, "8", "0.4.3")
+
+    def test_alias_change_while_uploading_archive_blocks_draft_publication(self):
+        def other_writer(method,path,body):
+            if method == "UPLOAD" and path == "v0.4.3/" + rh.CHECKSUM:
+                self.api.refs[rh.ALIAS] = "d"*40
+                self.api.on_call = None
+        self.api.on_call = other_writer
+        with self.assertRaises(RuntimeError):
+            rh.publish(self.api,self.work,self.plan)
+        self.assertTrue(self.api.releases["v0.4.3"]["draft"])
+        self.assertEqual(self.api.latest,rh.ALIAS)
+        self.assertEqual(self.api.refs[rh.ALIAS],"d"*40)
+        self.assertFalse(any(m == "DELETE" for m,_ in self.api.calls))
+
+    def test_higher_archive_appears_during_upload_blocks_older_publication(self):
+        high_work = self.work / "high"
+        high_work.mkdir()
+        (high_work / rh.APK).write_bytes(b"higher synthetic APK")
+        high_changelog = high_work / "changes"
+        high_changelog.write_text("## 0.4.4 - 2026-12-27\n\n- Higher.\n")
+        rh.prepare(high_work, "9", "0.4.4", "c"*40, high_changelog)
+        higher = json.loads((high_work / "release-plan.json").read_text())
+        def other_writer(method,path,body):
+            if method == "UPLOAD" and path == "v0.4.3/" + rh.CHECKSUM:
+                self.api.on_call = None
+                # Another authorized operator publishes a separate, higher draft.
+                new = rh.create_draft(self.api, "v0.4.4", higher)
+                rh.upload_complete(self.api,new,high_work,rh.FILES)
+                self.api.request("PATCH", f"/releases/{new['id']}", {"draft": False, "make_latest": "true"})
+        self.api.on_call = other_writer
+        with self.assertRaises(RuntimeError):
+            rh.publish(self.api,self.work,self.plan)
+        self.assertTrue(self.api.releases["v0.4.3"]["draft"])
+        self.assertEqual(self.api.latest, "v0.4.4")
+        self.assertEqual(self.api.refs[rh.ALIAS], "b"*40)
 
 
 if __name__ == "__main__":
