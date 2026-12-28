@@ -18,9 +18,13 @@ class SettingsActivity : Activity() {
         const val REQUEST_EXPORT = 1
         const val REQUEST_IMPORT = 2
         const val REQUEST_NOTIFICATIONS = 3
+        const val REQUEST_SANITIZED_EXPORT = 4
     }
 
     private lateinit var prefs: Prefs
+    // Hold exactly the reviewed copy in memory while the document picker is open.
+    // If Android recreates this Activity, never regenerate it or fall back to a full backup.
+    private var pendingShare: SiteFile.SanitizedShare? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -28,11 +32,20 @@ class SettingsActivity : Activity() {
         prefs = Prefs(this)
         findViewById<TextView>(R.id.version).text = getString(R.string.version, BuildConfig.VERSION_NAME)
         findViewById<Button>(R.id.export_list).setOnClickListener {
-            if (prefs.sites.isEmpty()) toast(R.string.export_empty) else pickFile(
-                Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").putExtra(Intent.EXTRA_TITLE, "switchyard-sites.json"),
-                REQUEST_EXPORT,
-            )
+            if (prefs.sites.isEmpty()) toast(R.string.export_empty)
+            else AlertDialog.Builder(this)
+                .setTitle(R.string.export_private_title)
+                .setMessage(R.string.export_private_warning)
+                .setPositiveButton(R.string.export_private_save) { _, _ ->
+                    pickFile(
+                        Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").putExtra(Intent.EXTRA_TITLE, "switchyard-sites.json"),
+                        REQUEST_EXPORT,
+                    )
+                }
+                .setNegativeButton(R.string.cancel, null)
+                .show()
         }
+        findViewById<Button>(R.id.export_sanitized_list).setOnClickListener { previewSanitizedExport() }
         findViewById<Button>(R.id.import_list).setOnClickListener {
             pickFile(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), REQUEST_IMPORT)
         }
@@ -46,12 +59,22 @@ class SettingsActivity : Activity() {
     private fun pickFile(intent: Intent, request: Int) = try {
         startActivityForResult(intent.addCategory(Intent.CATEGORY_OPENABLE), request)
     } catch (_: ActivityNotFoundException) {
+        if (request == REQUEST_SANITIZED_EXPORT) pendingShare = null
         toast(R.string.no_file_picker)
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         val uri = data?.data
+        if (requestCode == REQUEST_SANITIZED_EXPORT) {
+            val reviewed = pendingShare
+            pendingShare = null
+            if (resultCode == RESULT_OK && uri != null) {
+                if (reviewed == null) toast(R.string.export_sanitized_expired)
+                else exportSanitizedTo(uri, reviewed)
+            }
+            return
+        }
         if (resultCode != RESULT_OK || uri == null) return
         when (requestCode) {
             REQUEST_EXPORT -> exportTo(uri)
@@ -66,6 +89,53 @@ class SettingsActivity : Activity() {
         val result = runCatching(work)
         runOnUiThread { if (!isFinishing && !isDestroyed) then(result) }
     }.apply { isDaemon = true }.start()
+
+    private fun previewSanitizedExport() {
+        val sites = prefs.sites
+        if (sites.isEmpty()) return toast(R.string.export_empty)
+        val button = findViewById<Button>(R.id.export_sanitized_list)
+        button.isEnabled = false
+        inBackground({ SiteFile.sanitizedShare(sites) }) { result ->
+            button.isEnabled = true
+            val share = result.getOrNull() ?: return@inBackground toast(R.string.export_failed)
+            if (share.origins.isEmpty()) return@inBackground toast(R.string.export_sanitized_empty)
+            if (share.size.recoveryLimit != null) {
+                AlertDialog.Builder(this)
+                    .setTitle(R.string.export_sanitized_title)
+                    .setMessage(R.string.export_sanitized_over_limit)
+                    .setPositiveButton(R.string.ok, null).show()
+                return@inBackground
+            }
+            val message = buildString {
+                append(getString(R.string.export_sanitized_warning))
+                append("\n\n").append(getString(
+                    R.string.export_sanitized_counts, share.origins.size, share.sourceCount,
+                ))
+                if (share.size.limit != null) append("\n").append(getString(R.string.export_sanitized_recovery))
+                append("\n\n").append(share.origins.joinToString("\n"))
+            }
+            AlertDialog.Builder(this)
+                .setTitle(R.string.export_sanitized_title)
+                .setMessage(message)
+                .setPositiveButton(R.string.export_sanitized_save) { _, _ ->
+                    pendingShare = share
+                    // Create a new document, never edit an existing recovery backup.
+                    pickFile(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json")
+                        .putExtra(Intent.EXTRA_TITLE, "switchyard-sites-sanitized.json"), REQUEST_SANITIZED_EXPORT)
+                }
+                .setNegativeButton(R.string.cancel, null)
+                .show()
+        }
+    }
+
+    private fun exportSanitizedTo(uri: Uri, reviewed: SiteFile.SanitizedShare) {
+        val resolver = applicationContext.contentResolver
+        inBackground({
+            resolver.openOutputStream(uri, "wt")!!.use { it.write(reviewed.text.toByteArray(Charsets.UTF_8)) }
+        }) { result ->
+            toast(if (result.isSuccess) R.string.export_sanitized_done else R.string.export_failed)
+        }
+    }
 
     private fun exportTo(uri: Uri) {
         val sites = prefs.sites

@@ -85,6 +85,34 @@ object SiteFile {
         .put("sites", JSONArray().apply { sites.forEach { put(json(it)) } })
         .toString(2) + "\n"
 
+    /**
+     * Deliberately allowlisted sharing format, distinct from the complete private backup.
+     * Only normalized origins survive: paths, queries, fragments, names, endpoint URLs,
+     * local state and all settings are absent. Even origins may reveal private networks.
+     */
+    data class SanitizedShare(
+        val text: String,
+        val origins: List<String>,
+        val sourceCount: Int,
+        val size: Size,
+    )
+
+    fun sanitizedShare(sites: List<Site>): SanitizedShare {
+        val origins = sites.mapNotNull { site ->
+            Address.normalize(site.url)?.let(Address::parse)?.let { it.base + "/" }
+        }.distinct()
+        val text = JSONObject()
+            .put("app", "switchyard")
+            .put("format", FORMAT)
+            .put("sanitized", true)
+            .put("sites", JSONArray().apply {
+                origins.forEach { put(JSONObject().put("address", it)) }
+            }).toString(2) + "\n"
+        // Import reconstructs default labels/settings before checking the normal and recovery limits.
+        val imported = origins.map { Site("", Address.display(it).take(Site.MAX_NAME), it) }
+        return SanitizedShare(text, origins, sites.size, size(imported))
+    }
+
     /** Checks an exported file. Only http and https addresses get through; ids are always made fresh. */
     fun import(text: String, newId: () -> String): Parsed {
         if (text.toByteArray(Charsets.UTF_8).size > MAX_RECOVERY_BYTES) return Parsed.TooLarge

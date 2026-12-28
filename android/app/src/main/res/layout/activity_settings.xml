@@ -49,6 +49,11 @@
             android:text="@string/export_list" />
 
         <Button
+            android:id="@+id/export_sanitized_list"
+            style="@style/PlainButton"
+            android:text="@string/export_sanitized_list" />
+
+        <Button
             android:id="@+id/import_list"
             style="@style/PlainButton"
             android:text="@string/import_list" />

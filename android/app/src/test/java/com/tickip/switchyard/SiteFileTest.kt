@@ -72,6 +72,90 @@ class SiteFileTest {
         assertEquals(0, ok.skipped)
     }
 
+    @Test fun sanitizedCopyIsStrictlyAllowlistedAndDoesNotChangeRecoveryBackup() {
+        val original = Site(
+            id = "private-storage-id",
+            name = "Private label with key",
+            url = "https://example.com:8443/access-path?access=fictional-query#fictional-fragment",
+            loginUrl = "https://example.com:8443/login?login=fictional-login",
+            feedUrl = "https://example.com:8443/alerts?feed=fictional-feed",
+            color = 3,
+            pullToRefresh = false,
+            alertDown = true,
+            alertPrinter = true,
+            alertFeed = true,
+            storage = "hidden-profile",
+            notes = NotePermission.ALLOWED,
+            background = true,
+            httpAccepted = true,
+        )
+        val backupBefore = SiteFile.export(listOf(original))
+        val share = SiteFile.sanitizedShare(listOf(original))
+        assertEquals(listOf("https://example.com:8443/"), share.origins)
+        assertEquals(1, share.sourceCount)
+        val root = org.json.JSONObject(share.text)
+        assertTrue(root.getBoolean("sanitized"))
+        val item = root.getJSONArray("sites").getJSONObject(0)
+        assertEquals(1, item.length())
+        assertEquals("https://example.com:8443/", item.getString("address"))
+        for (privateValue in listOf("access-path", "fictional-query", "fictional-fragment", "fictional-login",
+            "fictional-feed", "Private label", "private-storage-id", "hidden-profile")) {
+            assertFalse(privateValue, share.text.contains(privateValue))
+        }
+        val imported = (import(share.text) as Parsed.Ok).sites.single()
+        assertEquals(Site("new-1", "https://example.com:8443", "https://example.com:8443/"), imported)
+        assertFalse(imported.hasAlerts)
+        assertEquals(NotePermission.ASK, imported.notes)
+        assertFalse(imported.background)
+        assertFalse(imported.httpAccepted)
+
+        // Saving a sharing copy does not change the original sites or their complete backup.
+        assertEquals(backupBefore, SiteFile.export(listOf(original)))
+        val restored = (import(backupBefore) as Parsed.Ok).sites.single()
+        assertEquals(original.url, restored.url)
+        assertEquals(original.name, restored.name)
+        assertEquals(original.loginUrl, restored.loginUrl)
+        assertEquals(original.feedUrl, restored.feedUrl)
+        assertTrue(restored.alertFeed)
+        assertTrue(restored.alertDown)
+        assertTrue(restored.alertPrinter)
+        assertEquals("", restored.storage)
+        assertFalse(restored.httpAccepted)
+    }
+
+    @Test fun sanitizedCopyCombinesOnlyEqualOriginsAndNeverExposesInvalidAddresses() {
+        val sites = listOf(
+            c,
+            c.copy(url = "HTTPS://EXAMPLE.COM:443/another?key=secret-query#secret-fragment"),
+            c.copy(url = "http://example.com:81/admin"),
+            c.copy(url = "https://[2001:db8::1]:8443/path"),
+            c.copy(url = "http://user:password@example.org/home"),
+            c.copy(url = "javascript:alert(1)"),
+        )
+        val expected = listOf("https://example.com/", "http://example.com:81/", "https://[2001:db8::1]:8443/")
+        val share = SiteFile.sanitizedShare(sites)
+        assertEquals(expected, share.origins)
+        assertEquals(sites.size, share.sourceCount)
+        assertEquals(expected, (import(share.text) as Parsed.Ok).sites.map { it.url })
+        for (privateValue in listOf("secret-query", "secret-fragment", "/admin", "/path", "password", "javascript")) {
+            assertFalse(privateValue, share.text.contains(privateValue))
+        }
+    }
+
+    @Test fun sanitizedCopyReportsImportLimitsWithoutTruncating() {
+        val old = many(SiteFile.MAX_SITES + 1)
+        val share = SiteFile.sanitizedShare(old)
+        assertEquals(old.size, share.origins.size)
+        assertEquals(SiteFile.Limit.COUNT, share.size.limit)
+        assertEquals(null, share.size.recoveryLimit)
+        assertEquals(share.size, SiteFile.size((import(share.text) as Parsed.Ok).sites))
+
+        val huge = SiteFile.sanitizedShare(many(SiteFile.MAX_RECOVERY_SITES + 1))
+        assertEquals(SiteFile.MAX_RECOVERY_SITES + 1, huge.origins.size)
+        assertEquals(SiteFile.Limit.COUNT, huge.size.recoveryLimit)
+        assertEquals(Parsed.TooLarge, import(huge.text))
+    }
+
     @Test fun refusesOtherFiles() {
         assertEquals(Parsed.NotAList, import(""))
         assertEquals(Parsed.NotAList, import("<html></html>"))

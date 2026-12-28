@@ -250,8 +250,21 @@
     <!-- Settings -->
     <string name="settings_title">Settings</string>
     <string name="list_label">Your list of sites</string>
-    <string name="list_intro">Save the list to a file, to keep it safe or use it on another phone. The file holds names, addresses and settings. It never holds passwords or logins.</string>
-    <string name="export_list">Save the list to a file</string>
+    <string name="list_intro">Keep a private recovery backup for use on another phone. It holds names, full addresses and settings. Passwords and login credentials are not exported, but addresses and labels may contain sensitive information. Keep the backup private.</string>
+    <string name="export_list">Save private backup</string>
+    <string name="export_private_title">Private recovery backup</string>
+    <string name="export_private_warning">This file contains your site names, full URLs (including paths, query strings and fragments), login and alert addresses, and settings. These may reveal private hosts or access-bearing links. Keep it private and choose a trusted destination. Use the sanitized copy instead if you want to share only site origins.</string>
+    <string name="export_private_save">Save private backup</string>
+    <string name="export_sanitized_list">Preview a sanitized sharing copy</string>
+    <string name="export_sanitized_title">Review sanitized copy</string>
+    <string name="export_sanitized_warning">Only schemes, hosts and ports will be saved. Names, page paths, query strings, fragments, login and alert addresses, and settings are omitted. The remaining host names, IP addresses and ports may still reveal private services or network details. Review every address before sharing. This is not a recovery backup.</string>
+    <string name="export_sanitized_counts">%1$d distinct origins from %2$d saved sites. Pages on the same origin are combined; invalid addresses are left out.</string>
+    <string name="export_sanitized_recovery">This copy exceeds the normal list limit. Importing it requires the explicit large-list recovery option.</string>
+    <string name="export_sanitized_save">Save separate copy</string>
+    <string name="export_sanitized_done">Sanitized copy saved</string>
+    <string name="export_sanitized_empty">There are no usable origins to share.</string>
+    <string name="export_sanitized_over_limit">The sanitized copy exceeds the in-app recovery limit. No copy was saved. Your full list and private recovery backup are unchanged.</string>
+    <string name="export_sanitized_expired">The preview expired. No list contents were written. Review the sanitized copy again before saving.</string>
     <string name="export_empty">There are no sites to save yet</string>
     <string name="export_done">List saved</string>
     <string name="export_recovery">Full list saved. Restore it using the large-list recovery option.</string>

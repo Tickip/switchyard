@@ -41,8 +41,19 @@ no signing key, password or token is stored in it or its history.
   you leave the app.
 - **Home screen icons.** Give a site its own icon that opens the app right there.
 - **Save the list to a file** and bring it back, on this phone or another one.
-  The file holds names, addresses and settings (alert switches too), never
-  passwords or logins. What a site may do on this phone (notifications, running in
+  This private recovery backup holds names, full addresses, login and alert
+  addresses, and settings (alert switches too), but not stored passwords or login
+  credentials. Full URLs or names can themselves contain access tokens or other
+  sensitive information; keep the file private and use a trusted file destination.
+  Settings also offers a separate **sanitized sharing copy**, previewed before
+  saving. It includes only distinct normalized origins (scheme, host and port);
+  names, paths, queries, fragments, login/alert URLs and settings are omitted.
+  New entries imported from this copy receive default names/settings, and pages
+  on the same origin become one entry. The normal import confirmation still
+  applies, including when replacing existing entries. Even this copy can reveal private IP addresses, host names
+  and ports: review every origin before sharing. It is not a recovery backup
+  and is saved separately without changing the original list or backup.
+  What a site may do on this phone (notifications, running in
   the background, plain `http://` on the internet, sending the app name) isn't in
   it either, so a file from somebody else can't grant that.
   Switchyard opts out of Android cloud backups and device-to-device transfers
