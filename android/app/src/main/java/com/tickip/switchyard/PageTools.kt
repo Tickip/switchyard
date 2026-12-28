@@ -35,14 +35,14 @@ class PageTools(
 ) {
     private data class Page(val tab: SiteTab, val address: PageAddress, val generation: Long)
 
-    private val toolbar = activity.findViewById<LinearLayout>(R.id.page_toolbar)
-    private val name = activity.findViewById<TextView>(R.id.page_site_name)
-    private val menuButton = activity.findViewById<View>(R.id.page_menu)
-    private val panel = activity.findViewById<View>(R.id.find_panel)
-    private val query = panel.findViewById<EditText>(R.id.find_query)
-    private val count = panel.findViewById<TextView>(R.id.find_count)
-    private val previous = panel.findViewById<View>(R.id.find_previous)
-    private val next = panel.findViewById<View>(R.id.find_next)
+    private lateinit var toolbar: LinearLayout
+    private lateinit var name: TextView
+    private lateinit var menuButton: View
+    private lateinit var panel: View
+    private lateinit var query: EditText
+    private lateinit var count: TextView
+    private lateinit var previous: View
+    private lateinit var next: View
     private val input = activity.getSystemService(InputMethodManager::class.java)
     private var menu: AlertDialog? = null
     private var menuPage: Page? = null
@@ -53,7 +53,24 @@ class PageTools(
 
     val isMenuUp: Boolean get() = menu?.isShowing == true
 
-    init {
+    init { bind() }
+
+    /** Native controls are reinflated, but an active print job still owns the same WebView. */
+    fun rebind() {
+        dismiss()
+        bind()
+        update()
+    }
+
+    private fun bind() {
+        toolbar = activity.findViewById(R.id.page_toolbar)
+        name = activity.findViewById(R.id.page_site_name)
+        menuButton = activity.findViewById(R.id.page_menu)
+        panel = activity.findViewById(R.id.find_panel)
+        query = panel.findViewById(R.id.find_query)
+        count = panel.findViewById(R.id.find_count)
+        previous = panel.findViewById(R.id.find_previous)
+        next = panel.findViewById(R.id.find_next)
         // At large text sizes the site name and menu should not fight for a narrow row.
         if (activity.resources.configuration.fontScale >= 1.5f) {
             toolbar.orientation = LinearLayout.VERTICAL

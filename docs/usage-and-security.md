@@ -69,6 +69,16 @@
   request for up to 20 seconds; the page could use it before you select the
   player control. New pages, site switches and leaving the app revoke it.
   This does not grant camera, microphone or other web permissions.
+- **Theme and font changes.** While the browser screen is alive, changing the
+  phone's mode, font size, font weight or language refreshes native controls
+  without rebuilding the WebViews or asking them to reload. Sites that supply
+  dark styling can follow the phone's mode through WebView's colour-scheme
+  support. A website may still choose to reload itself. Transient app dialogs,
+  find and fullscreen close on a native theme/text change. If Android must
+  recreate the whole activity, compatible browsing history can transfer only
+  in memory; after full process death only the existing last address can be
+  recovered. Switchyard does not write additional browsing history or form
+  contents to a file or saved activity state.
 - **Long site lists.** Search appears at eight sites and matches names, addresses
   and group names. Change a site's optional group through its three-dot menu;
   select a group or Ungrouped to narrow the list. The filter does not change

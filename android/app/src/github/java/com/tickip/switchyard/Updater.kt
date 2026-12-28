@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
+import android.view.View
 import java.io.File
 
 /** "New version x.y.z available" and the one-tap update, shown on [bar]. */
@@ -57,6 +58,8 @@ class Updater(private val activity: Activity, private val prefs: Prefs, private 
             if (!activity.isFinishing && !activity.isDestroyed && !UpdateInstall.isRunning) showIfNeeded()
         }
     }
+
+    fun rebind(root: View) = bar.rebind(root)
 
     fun onDestroy() {
         if (UpdateInstall.listener === listener) UpdateInstall.listener = null

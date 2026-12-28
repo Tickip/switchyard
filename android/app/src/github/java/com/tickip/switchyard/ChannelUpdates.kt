@@ -14,6 +14,7 @@ internal class ChannelUpdates(activity: Activity, prefs: Prefs) {
     fun onCreate(rebuilt: Boolean) = updater.onCreate(rebuilt)
     fun onResume() = updater.onResume()
     fun onDestroy() = updater.onDestroy()
+    fun rebind(replace: (Int) -> View) = updater.rebind(replace(R.id.update_bar))
 
     fun takeIntent(intent: Intent) {
         if (intent.action == ACTION_INSTALL_UPDATE && UpdateInstall.requested) {

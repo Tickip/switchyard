@@ -1,6 +1,9 @@
 package com.tickip.switchyard
 
+import android.app.UiModeManager
 import android.content.ContentUris
+import android.content.res.Configuration
+import android.os.Build
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
@@ -9,6 +12,7 @@ import android.util.Base64
 import android.view.View
 import android.webkit.WebView
 import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -154,6 +158,74 @@ class SiteFlowsTest {
             "nativeText=$textNode nativeDescription=$descriptionNode loginDialog=$loginDialog notice=$notice")
     }
 
+    private data class ThemeSnapshot(
+        val activity: MainActivity,
+        val web: WebView,
+        val toolbar: View,
+        val mode: Int,
+        val siteText: Int,
+        val expectedText: Int,
+    )
+
+    private fun themeSnapshot(): ThemeSnapshot? {
+        var result: ThemeSnapshot? = null
+        instrumentation.runOnMainSync {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<MainActivity>().singleOrNull() ?: return@runOnMainSync
+            val pages = activity.findViewById<FrameLayout>(R.id.pages)
+            val web = (0 until pages.childCount).mapNotNull { pages.getChildAt(it) as? WebView }
+                .singleOrNull { it.visibility == View.VISIBLE } ?: return@runOnMainSync
+            result = ThemeSnapshot(activity, web, activity.findViewById(R.id.page_toolbar),
+                activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK,
+                activity.findViewById<TextView>(R.id.page_site_name).currentTextColor, activity.getColor(R.color.text))
+        }
+        return result
+    }
+
+    private fun evaluate(web: WebView, script: String): String? {
+        val done = CountDownLatch(1)
+        var answer: String? = null
+        instrumentation.runOnMainSync {
+            web.evaluateJavascript(script) { answer = it; done.countDown() }
+        }
+        assertTrue("Local fixture did not answer JavaScript", done.await(10, TimeUnit.SECONDS))
+        return answer
+    }
+
+    private fun checkThemeContinuity(server: FixtureServer) {
+        // The hosted smoke emulator is API 35; this public API changes only the test app's mode.
+        if (Build.VERSION.SDK_INT < 31) return
+        val manager = requireNotNull(context.getSystemService(UiModeManager::class.java))
+        val before = requireNotNull(themeSnapshot())
+        val dark = before.mode == Configuration.UI_MODE_NIGHT_YES
+        val originalMode = if (dark) UiModeManager.MODE_NIGHT_YES else UiModeManager.MODE_NIGHT_NO
+        val newMode = if (dark) UiModeManager.MODE_NIGHT_NO else UiModeManager.MODE_NIGHT_YES
+        val expected = if (dark) Configuration.UI_MODE_NIGHT_NO else Configuration.UI_MODE_NIGHT_YES
+        assertEquals("\"fixture draft\"", evaluate(before.web,
+            "document.getElementById('theme_draft').value='fixture draft';document.getElementById('theme_draft').value;"))
+        val requests = server.requests.count { it.path == "/" }
+        try {
+            manager.setApplicationNightMode(newMode)
+            eventually("App did not receive night-mode change") { themeSnapshot()?.mode == expected }
+            val after = requireNotNull(themeSnapshot())
+            assertSame("Theme change recreated MainActivity", before.activity, after.activity)
+            assertSame("Theme change replaced the site's WebView", before.web, after.web)
+            assertNotSame("Theme change kept old native controls", before.toolbar, after.toolbar)
+            assertEquals(after.expectedText, after.siteText)
+            assertNotEquals("Native text colour did not change", before.siteText, after.siteText)
+            eventually("Page colour scheme did not follow app theme") {
+                evaluate(after.web, "matchMedia('(prefers-color-scheme: dark)').matches") ==
+                    (expected == Configuration.UI_MODE_NIGHT_YES).toString()
+            }
+            assertEquals("\"fixture draft\"", evaluate(after.web, "document.getElementById('theme_draft').value"))
+            assertEquals("Theme switch reloaded the fixture page", requests, server.requests.count { it.path == "/" })
+        } finally {
+            // The fixture uses a disposable emulator. Return it to the starting appearance.
+            manager.setApplicationNightMode(originalMode)
+            eventually("App did not return to initial mode") { themeSnapshot()?.mode == before.mode }
+        }
+    }
+
     @Test
     fun openSwitchCookiesLoginDeleteAndDownload() {
         // Do not silently skip the isolation check on an obsolete WebView. A CI image without
@@ -186,6 +258,7 @@ class SiteFlowsTest {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     text("Home A")
                     eventually("First site loaded") { a.requests.any { it.path == "/" } }
+                    checkThemeContinuity(a)
 
                     pick(second)
                     text("Home B")
@@ -356,7 +429,9 @@ class SiteFlowsTest {
 
         private fun page(title: String, link: String) = """
             <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
-            <title>$title</title></head><body><h1>$title</h1><p>$link</p></body></html>
+            <meta name="color-scheme" content="light dark">
+            <title>$title</title></head><body><h1>$title</h1><p>$link</p>
+            <input id="theme_draft" type="text" aria-label="Theme draft"></body></html>
         """.trimIndent()
 
         override fun close() {

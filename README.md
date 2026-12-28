@@ -77,7 +77,8 @@ verification where applicable. If it refuses an update, see the
   sites), reorder and pin shortcuts to the home screen.
 - **Switch without losing your place.** Open the movable round button to find
   the current site and jump to another. Your four most recent sites stay
-  loaded; enabled background sites can stay loaded separately.
+  loaded; enabled background sites can stay loaded separately. Changing phone
+  theme or text settings leaves loaded pages in place.
 - **Keep browsing data apart.** On supported Android System WebView versions,
   sites at different origins have separate cookies, storage and logins.
 - **Make everyday browsing easier.** Pull to refresh, find text, print or save

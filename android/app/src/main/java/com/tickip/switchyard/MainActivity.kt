@@ -6,13 +6,17 @@ import android.app.ActivityManager
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Bundle
+import android.os.Build
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.WindowInsetsController
 import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -100,6 +104,8 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     private var pageAccessibilityMode = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
     private var fileChooser = FileChooserGate<SiteTab, Array<Uri>>()
     private var onScreen = false
+    private var rebuildingChrome = false
+    private lateinit var chromeConfig: Configuration
 
     /** True while the first touch of a gesture is being passed around. */
     private var touchIsStarting = false
@@ -112,6 +118,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         // the picker may still return its result. Keep that request reserved.
         fileChooser = FileChooserGate(savedInstanceState?.getBoolean(FILES_PENDING) == true)
         setContentView(R.layout.activity_main)
+        chromeConfig = Configuration(resources.configuration)
         prefs = Prefs(this)
         Profiles.start(this, prefs)
         logins = LoginStore(this)
@@ -125,17 +132,14 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         fullscreen = FullscreenView(this, findViewById(R.id.main_content), findViewById(R.id.fullscreen_surface))
         updates = ChannelUpdates(this, prefs)
         downloadBar = Bar(findViewById(R.id.download_bar))
-        stage = findViewById(R.id.stage)
-        swipe = findViewById(R.id.swipe)
-        pages = findViewById(R.id.pages)
-        progress = findViewById(R.id.progress)
-        switchButton = findViewById(R.id.switch_button)
-        notice = findViewById(R.id.notice)
-        setUpSwitchButton()
+        bindNativeViews()
+        stage.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
+            if (r - l != oldR - oldL || b - t != oldB - oldT) placeButton()
+        }
         setUpSwipe()
 
-        // Switching between dark and light rebuilds this screen. The loaded sites' history is
-        // handed over in memory; after Android closed the app, each site's last page is on file.
+        // For an unavoidable Activity recreation, transfer history in memory. After process
+        // death only each site's previously saved last address can be restored.
         @Suppress("DEPRECATION")
         (lastNonConfigurationInstance as? Rebuilt)?.let {
             dropped = it.pages
@@ -153,6 +157,112 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
             takeIntent(intent)
             if (prefs.sites.isEmpty()) edit(null)
         }
+    }
+
+    private fun bindNativeViews() {
+        stage = findViewById(R.id.stage)
+        swipe = findViewById(R.id.swipe)
+        pages = findViewById(R.id.pages)
+        progress = findViewById(R.id.progress)
+        switchButton = findViewById(R.id.switch_button)
+        notice = findViewById(R.id.notice)
+        setUpSwitchButton()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        val changed = chromeConfig.diff(newConfig)
+        chromeConfig = Configuration(newConfig)
+        // WebView reads the app theme for its page colour-scheme. Rebase the Activity's
+        // two platform themes before dispatching the new configuration to the existing views.
+        theme.rebase()
+        if (!NativeChrome.needsRebind(changed)) {
+            super.onConfigurationChanged(newConfig)
+            return
+        }
+        rebuildingChrome = true
+        try {
+            super.onConfigurationChanged(newConfig)
+            // No old native confirmation must survive a theme/language change. Keep the live
+            // document, print adapter, file chooser gate, downloads and updater owners.
+            tabs.values.forEach { it.revokeFullscreenAuthorization() }
+            fullscreen.hide()
+            pageTools.dismiss()
+            picker.hide()
+            links.hide()
+            prompter.hide()
+            positionDialog?.dismiss()
+            positionDialog = null
+            browserDialog?.dismiss()
+            browserDialog = null
+            appNotice?.dismiss()
+            appNotice = null
+            // Restore the previous page's traversal mode before replacing an active notice.
+            if (notice.visibility == View.VISIBLE) {
+                swipe.importantForAccessibility = pageAccessibilityMode
+                swipe.descendantFocusability = pageFocusMode
+            }
+            noticeKey = null
+
+            // Replace only native chrome. Neither WebView, pages container, swipe parent,
+            // nor fullscreen surface is detached/reparented, saved, restored or reloaded.
+            val fresh = layoutInflater.inflate(R.layout.activity_main, null)
+            for (id in intArrayOf(R.id.page_toolbar, R.id.find_panel, R.id.download_bar,
+                R.id.progress, R.id.notice, R.id.switch_button)) replaceNativeView(fresh, id)
+            bindNativeViews()
+            pageTools.rebind()
+            downloadBar.rebind(findViewById(R.id.download_bar))
+            updates?.rebind { id -> replaceNativeView(fresh, id) }
+            swipe.setColorSchemeResources(R.color.accent)
+            swipe.setProgressBackgroundColorSchemeResource(R.color.surface)
+            buttonAt = null
+            if (stage.width > 0 && stage.height > 0) placeButton()
+            updateWindowColours()
+            tabs.values.forEach { it.web.invalidate() }
+            render()
+        } finally {
+            rebuildingChrome = false
+        }
+        // Restart only native prompt presentation, never the page/document.
+        window.decorView.post {
+            if (onScreen && hasWindowFocus()) {
+                shown?.let { tab -> askLogin(tab); askDownload(tab) }
+                tellAboutSharedStorage()
+                tellAboutPrinterLogin()
+                tellAboutFeed()
+            }
+        }
+    }
+
+    private fun replaceNativeView(fresh: View, id: Int): View {
+        val old = findViewById<View>(id)
+        val replacement = fresh.findViewById<View>(id)
+        val parent = old.parent as ViewGroup
+        val index = parent.indexOfChild(old)
+        val params = replacement.layoutParams
+        (replacement.parent as ViewGroup).removeView(replacement)
+        parent.removeViewAt(index)
+        parent.addView(replacement, index, params)
+        return replacement
+    }
+
+    @Suppress("DEPRECATION") // API 29 uses classic system UI flags.
+    private fun updateWindowColours() {
+        window.setBackgroundDrawable(ColorDrawable(getColor(R.color.bg)))
+        window.statusBarColor = getColor(R.color.surface)
+        window.navigationBarColor = getColor(R.color.bg)
+        val light = resources.getBoolean(R.bool.light_bars)
+        if (Build.VERSION.SDK_INT >= 30) {
+            val controller = window.insetsController
+            if (controller != null) {
+                val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                controller.setSystemBarsAppearance(if (light) mask else 0, mask)
+                return
+            }
+        }
+        val mask = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        window.decorView.systemUiVisibility = (window.decorView.systemUiVisibility and mask.inv()) or
+            (if (light) mask else 0)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -692,7 +802,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         }
     }
 
-    override fun canAsk(tab: SiteTab) = onScreen && shown === tab && tab.isCurrent() && !fullscreen.isShowing &&
+    override fun canAsk(tab: SiteTab) = onScreen && !rebuildingChrome && shown === tab && tab.isCurrent() && !fullscreen.isShowing &&
         !links.isUp && !prompter.isUp && !picker.isUp && !pageTools.isMenuUp && positionDialog?.isShowing != true && appNotice?.isShowing != true && browserDialog?.isShowing != true
 
     override fun askToOpen(tab: SiteTab, siteId: String?, uri: Uri) {
@@ -921,9 +1031,6 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
                 if (action != R.id.action_move_switch_button) return super.performAccessibilityAction(host, action, args)
                 return showButtonPosition()
             }
-        }
-        stage.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
-            if (r - l != oldR - oldL || b - t != oldB - oldT) placeButton()
         }
         val slop = ViewConfiguration.get(this).scaledTouchSlop
         var startX = 0f
