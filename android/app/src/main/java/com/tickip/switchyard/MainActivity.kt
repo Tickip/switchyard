@@ -693,7 +693,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         val inactive = if (tab == null) prefs.site(prefs.currentId) else null
         when {
             tab == null && inactive != null && AddressReviews.blocks(inactive.id) -> showNotice(
-                getString(R.string.address_review_title, inactive.name), getString(R.string.address_review_restart),
+                getString(R.string.address_review_title, displayLabel(inactive.name)), getString(R.string.address_review_restart),
                 R.string.open_list to { picker.show() },
             )
             tab == null && inactive?.requiresAddressReview == true -> showNotice(

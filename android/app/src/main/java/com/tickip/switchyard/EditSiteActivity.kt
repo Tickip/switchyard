@@ -363,7 +363,7 @@ class EditSiteActivity : Activity() {
         val box = AlertDialog.Builder(this)
             .setTitle(R.string.address_review_confirm_title)
             .setMessage(getString(R.string.address_review_confirm_text,
-                Address.parse(old.url)?.base ?: old.url, Address.parse(corrected)!!.base))
+                displayAddress(Address.parse(old.url)?.base ?: old.url), displayAddress(Address.parse(corrected)!!.base)))
             .setPositiveButton(R.string.address_review_confirm) { _, _ ->
                 if (prefs.site(old.id) == old && Address.normalize(address.text.toString()) == corrected) {
                     // A key typed while the old identity was on screen cannot

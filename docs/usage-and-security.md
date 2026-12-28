@@ -119,6 +119,15 @@
   six-dot handle and drag to another row (or tap the handle or use the site's
   menu for Move up / Move down). The complete backup keeps groups; sanitized
   sharing never includes them.
+- **International and numeric addresses.** New Unicode host names use
+  nontransitional IDNA; IPv6 literals use canonical compressed spelling.
+  Enter IPv4 addresses in ordinary dotted decimal, not hex, octal or
+  shorthand. Older ambiguous identities remain in the private list and
+  backup, but cannot open or transmit credentials until explicitly reviewed.
+  Correcting one requires dedicated WebView profiles, durable consent and
+  fresh storage without merging another account; stale address-scoped
+  grants are erased and must be entered again. Uncertain writes require
+  fully restarting Switchyard. See the [address review and migration limits](address-canonicalization.md).
 - **Every site on its own.** Each site has its own cookies, logins and stored
   data, also when several run on one machine under different ports.
 - **Links** within a site stay there. A link to another site in your list

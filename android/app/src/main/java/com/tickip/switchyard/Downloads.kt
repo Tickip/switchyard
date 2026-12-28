@@ -106,8 +106,16 @@ object Downloads {
     fun startPicture(context: Context, site: Site, picture: ContextTarget.Picture,
                      userAgent: String?, saved: (CompletedFile) -> Unit) {
         if (ContextTarget.picture(picture.url, site.url) != picture) return
+        app = context.applicationContext
+        val current = Prefs(context).site(site.id)
+        val name = "picture." + picture.kind.extension
+        if (!SiteStorage.sameRevision(current, site) || current?.externalBrowser == true ||
+            current?.addressInactive == true || !DownloadRules.allowedHop(picture.url, site.url, Prefs.listedOrigins)) {
+            return tell(context.getString(R.string.download_other_site, name), ok = false)
+        }
+        // The exact picture consent and same strict live-origin gate precede cookie acquisition.
         val from = Source(site, Profiles.cookies(site), LoginStore(context), userAgent)
-        run(context, "picture." + picture.kind.extension, onSaved = { file ->
+        run(context, name, onSaved = { file ->
             if (file.mime.equals(picture.kind.mime, ignoreCase = true)) saved(file)
         }) { job -> fetch(job, picture.url, from, picture.kind.mime, picture.kind) }
     }
@@ -206,14 +214,14 @@ object Downloads {
             if (!allowedHop(url, from)) throw Failure(R.string.download_other_site)
             var conn = open(job, url, from, null)
             try {
-                var code = responseCode(job, conn)
+                var code = responseCode(job, conn, url, from)
                 if (code == 401) {
                     job.ensureActive()
                     val auth = authorization(conn, url, from) ?: throw Failure(R.string.download_login)
                     job.ensureActive()
                     conn.disconnect()
                     conn = open(job, url, from, auth)
-                    code = responseCode(job, conn)
+                    code = responseCode(job, conn, url, from)
                 }
                 job.ensureActive()
                 val next = conn.getHeaderField("Location")
@@ -261,8 +269,9 @@ object Downloads {
     }
 
     /** responseCode connects lazily; never start another network hop after cancellation. */
-    private fun responseCode(job: Job, conn: HttpURLConnection): Int {
+    private fun responseCode(job: Job, conn: HttpURLConnection, url: String, from: Source): Int {
         job.ensureActive()
+        if (!allowedHop(url, from)) throw Failure(R.string.download_other_site)
         val code = conn.responseCode
         job.ensureActive()
         return code
@@ -283,6 +292,7 @@ object Downloads {
                 conn.setRequestProperty("User-Agent", it)
             }
             job.ensureActive()
+            if (!allowedHop(url, from)) throw Failure(R.string.download_other_site)
             if (RequestRule.mayCarryCookies(url, from.siteUrl)) {
                 from.cookies.getCookie(url)?.let { conn.setRequestProperty("Cookie", it) }
             }

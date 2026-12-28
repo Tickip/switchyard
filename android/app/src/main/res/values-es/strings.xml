@@ -444,4 +444,21 @@
     <string name="crash_report_delete">Eliminar informe</string>
     <string name="crash_report_delete_failed">No se pudo eliminar el informe local.</string>
     <string name="crash_report_no_receiver">Ninguna aplicación pudo abrir la opción de compartir.</string>
+    <string name="address_review_title">Hay que revisar la dirección de %1$s</string>
+    <string name="address_review_row">%1$s - Revisar dirección</string>
+    <string name="address_review_text">Esta dirección antigua no coincide con el destino canónico que usa el navegador. Se conserva en tu lista y copia privada, pero no se abrirá ni comprobará automáticamente. Revísala en Editar sitio. No se ha movido ni combinado nada.</string>
+    <string name="address_review_invalid">Introduce una dirección válida. Para IPv4, usa cuatro números decimales normales separados por puntos.</string>
+    <string name="address_review_credential_collision">Una entrada guardada tiene una identidad de credenciales ambigua. No se cambió nada. Resuelve la entrada en conflicto antes de corregir esta dirección.</string>
+    <string name="address_review_unsupported">Este WebView usa almacenamiento de navegación compartido. No se puede garantizar una identidad nueva y aislada, así que no se cambió nada. Actualiza Android System WebView y Chrome, y cierra por completo y vuelve a abrir Switchyard antes de revisar esta dirección.</string>
+    <string name="address_review_save_failed">No se pudo guardar la dirección con almacenamiento nuevo. No se solicitó eliminar ningún perfil.</string>
+    <string name="address_review_restart">No se pudo confirmar el cambio de dirección. Detén Switchyard por completo desde los ajustes de Android y vuelve a abrirlo antes de usar este sitio o cambiar la lista guardada.</string>
+    <string name="address_review_restart_row">%1$s - Reiniciar para revisar</string>
+    <string name="address_review_save_uncertain">No se pudo confirmar el cambio de dirección. El almacenamiento anterior está protegido frente a la limpieza automática. Vuelve a abrir Switchyard antes de confiar en el cambio.</string>
+    <string name="address_review_cleanup_pending">La dirección corregida tiene almacenamiento nuevo, pero Android no pudo confirmar la limpieza del perfil anterior. Reinicia Switchyard por completo para permitir otro intento de limpieza.</string>
+    <string name="address_review_cleanup_later">La dirección corregida tiene almacenamiento nuevo, pero el perfil anterior está protegido frente a la limpieza. Es posible que los datos antiguos permanezcan hasta la recuperación manual.</string>
+    <string name="address_review_confirm_title">¿Cambiar esta dirección antigua?</string>
+    <string name="address_review_confirm_text">Identidad guardada: %1$s\nIdentidad nueva: %2$s\n\nAl cambiarla, se crea almacenamiento de navegación nuevo. No se transfieren los inicios de sesión guardados, las claves de alertas ni el historial; se restablecen los permisos de notificaciones, de HTTP sin cifrar y de identificación de la app. Los interruptores de alertas y segundo plano quedan como los editaste. Se descarta cualquier clave de alertas introducida antes de confirmar; vuelve a introducirla después de guardar la nueva dirección. Conserva una copia privada si necesitas la entrada original. No se combinará ningún otro perfil.</string>
+    <string name="address_review_confirm">Cambiar y empezar de nuevo</string>
+    <string name="address_review_collision">Este destino coincide con una dirección antigua guardada u otro perfil. No se combinaron perfiles. Conserva las entradas originales y elige otra dirección, o resuelve el duplicado de forma explícita antes de guardar.</string>
+    <string name="import_legacy_address">Una dirección antigua de este archivo necesita revisión. No se cambió nada. Conserva la copia privada original; corrige la dirección en una copia privada independiente antes de importar.</string>
 </resources>

@@ -99,6 +99,8 @@ then its destination app; Settings also has session-only Recent downloads.
 
 [Full feature and usage guide](docs/usage-and-security.md#what-it-does).
 
+[International, numeric and older saved address review](docs/address-canonicalization.md).
+
 ## FAQ
 
 ### Can I use any website?
