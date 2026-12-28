@@ -147,6 +147,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     private var loggedOutUrl: String? = null
     private var popup: WebView? = null
     @Volatile private var closed = false
+    private val freshNavigation = DeferredNavigation()
 
     /** Main thread: reject callbacks from a closed or superseded profile. */
     internal fun isCurrent() = !closed && prefs.site(site.id)?.let { !it.externalBrowser && SiteStorage.sameRevision(it, site) } == true
@@ -172,15 +173,18 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         startAfresh(loads = true)
         requested = url
         if (web.url == null) return web.loadUrl(url)
-        var answered = false
+        val ticket = freshNavigation.begin()
         fun load() {
-            if (answered || closed) return
-            answered = true
+            if (!freshNavigation.take(ticket) || !isCurrent() || problem != null) return
             web.loadUrl(url)
         }
         // Only the browser knows whether two addresses are the same page, and loading one that
-        // differs after the "#" would only scroll.
-        web.evaluateJavascript(freshJs(url)) { if (it == "true") answered = true else load() }
+        // differs after the "#" would only scroll. Restrict its work to the document/address
+        // that was present when the request was made; never reload a subsequently arrived page.
+        val from = web.url ?: return load()
+        web.evaluateJavascript(freshJs(url, from)) {
+            if (it == "true") freshNavigation.take(ticket) else load()
+        }
         web.postDelayed(::load, 1_500) // A page that hangs doesn't answer.
     }
 
@@ -194,6 +198,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     }
 
     fun goBack(): Boolean {
+        freshNavigation.cancel()
         if (!web.canGoBack()) return false
         startAfresh()
         web.goBack()
@@ -243,6 +248,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
 
     fun close() {
         closed = true
+        freshNavigation.cancel()
         fullscreenActivation.clear()
         flush()
         popupLogins.clear().forEach { it.cancel() }
@@ -256,6 +262,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     private fun held(url: String): Boolean = site.needsHttpYes.also { if (it) fail(Problem.NotSecure(url)) }
 
     private fun startAfresh(loads: Boolean = false, byPage: Boolean = false) {
+        freshNavigation.cancel()
         fullscreenActivation.clear()
         if (loads) {
             pageToolsGeneration++
@@ -276,6 +283,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     }
 
     private fun fail(what: Problem) {
+        freshNavigation.cancel()
         fullscreenActivation.clear()
         failedUrl = what.url
         problem = what
@@ -441,6 +449,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
             // Frames inside the page load what they like, but don't open apps.
             if (!request.isForMainFrame) return Address.parse(url) == null && uri.scheme !in setOf("about", "data", "blob")
             fullscreenActivation.clear()
+            if (request.hasGesture()) freshNavigation.cancel()
             if (blockedSignIn(url)) return true
             gate.onNavigation(request.isRedirect, request.hasGesture())
             // Only right after the user opened the site: a page can't bring this screen up later.
@@ -758,16 +767,17 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         const val BLOB_PIECE = 1024 * 1024
         val enterKeys = setOf(KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_DPAD_CENTER)
 
-        fun freshJs(url: String) = """
-            (function (to) {
+        fun freshJs(url: String, from: String) = """
+            (function (to, from) {
               try {
+                if (new URL(from).href !== location.href) return false;
                 var u = new URL(to);
                 if (u.href.split('#')[0] !== location.href.split('#')[0]) return false;
                 history.replaceState(null, '', u.href);
                 location.reload();
                 return true;
               } catch (err) { return false; }
-            })(${JSONObject.quote(url)})
+            })(${JSONObject.quote(url)}, ${JSONObject.quote(from)})
         """.trimIndent()
 
         /**

@@ -539,7 +539,10 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
                 .setMessage(text(url, true))
                 .setPositiveButton(R.string.external_browser_open) { _, _ -> send(url) }
                 .setNegativeButton(R.string.cancel, null)
-                .show()
+                .show().also {
+                    it.holdYes()
+                    it.getButton(AlertDialog.BUTTON_POSITIVE)?.filterTouchesWhenObscured = true
+                }
         }
         val box = AlertDialog.Builder(this)
             .setTitle(R.string.external_browser_title)
@@ -549,7 +552,11 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         offer.saved?.let { url ->
             box.setNeutralButton(R.string.external_browser_exact) { _, _ -> exact(url) }
         }
-        browserDialog = box.show()
+        browserDialog = box.show().also {
+            it.holdYes()
+            it.getButton(AlertDialog.BUTTON_POSITIVE)?.filterTouchesWhenObscured = true
+            it.getButton(AlertDialog.BUTTON_NEUTRAL)?.filterTouchesWhenObscured = true
+        }
     }
 
     /** A full-screen message with up to four buttons, the first one being the likely choice. */
@@ -634,6 +641,9 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     override fun isShown(tab: SiteTab) = shown === tab
 
     override fun onTabChanged(tab: SiteTab) {
+        // Once a notice replaced the chooser's document, its delayed result must
+        // not be deliverable even if the page later recovers. Other owners are untouched.
+        if (tab.problem != null) fileChooser.cancel(tab)
         if (shown === tab) render()
     }
 
@@ -790,13 +800,17 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     /** Any kind of file: sites often name types (".abc") the phone's file picker doesn't know, which would hide them. */
     override fun chooseFiles(tab: SiteTab, callback: ValueCallback<Array<Uri>>, multiple: Boolean): Boolean {
+        // Launch is a new native modal, not a continuation of a prior approval.
+        if (!canAsk(tab) || tab.problem != null || !hasWindowFocus()) return false
         val revision = tab.site
         val document = tab.pageToolsGeneration
         val current = {
-            tabs[revision.id] === tab && tab.isCurrent() && SiteStorage.sameRevision(tab.site, revision) &&
-                tab.pageToolsGeneration == document
+            // Results can arrive before onResume or focus restoration. Validate
+            // the exact live document, not focus or canAsk at delivery time.
+            tabs[revision.id] === tab && tab.isCurrent() && tab.problem == null &&
+                SiteStorage.sameRevision(tab.site, revision) && tab.pageToolsGeneration == document
         }
-        if (shown !== tab || !fileChooser.begin(tab, current, { callback.onReceiveValue(it) })) return false
+        if (!fileChooser.begin(tab, current, { callback.onReceiveValue(it) })) return false
         val intent = Intent(Intent.ACTION_GET_CONTENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
             .setType("*/*")

@@ -108,6 +108,26 @@ class IsolationTest {
         assertEquals(listOf<String?>(null), received)
     }
 
+    @Test fun documentChangeOrNoticeDiscardsDelayedChooserWithoutReadingResult() {
+        for (notice in listOf(false, true)) {
+            val gate = FileChooserGate<Any, String>()
+            val owner = Any()
+            var problem = false
+            var document = 1L
+            val expected = document
+            val received = mutableListOf<String?>()
+            assertTrue(gate.begin(owner, { !problem && document == expected }) { received += it })
+            if (notice) {
+                problem = true
+                gate.cancel(owner)
+                problem = false // Recovery must not revive a cancelled chooser.
+            } else document++
+            gate.complete { throw AssertionError("must not read a stale document's result") }
+            assertEquals(listOf<String?>(null), received)
+            assertFalse(gate.awaitingResult)
+        }
+    }
+
     @Test fun chooserRecreationCancellationAndLaunchFailure() {
         val gate = FileChooserGate<Any, String>(awaiting = true)
         val owner = Any()
