@@ -36,5 +36,5 @@ There is no published fixed support window or response-time guarantee.
 
 For crashes or feature problems that do not have a security impact, use the
 [bug report form](https://github.com/Tickip/switchyard/issues/new/choose).
-The [README security notes](README.md#security-notes) explain known limitations
+The [security notes](docs/usage-and-security.md#security-notes) explain known limitations
 and the app's current security model.
