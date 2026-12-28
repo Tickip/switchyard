@@ -124,6 +124,19 @@
   browser, once you allow it, [while it is open in the app](#website-notifications).
 - **Run in the background**, off until you switch it on for a site: it goes on after
   you leave the app.
+- **Site icons.** Choose a letter/digit, one of ten colours, or a local PNG
+  or JPEG in Edit site. The default letter remains the fallback. A picture is
+  read only from the native document picker after you choose it, bounded to
+  8 MiB, 4096 pixels on a side and 12 million pixels total, cropped to a
+  128-pixel square and re-encoded as a small PNG without the original metadata.
+  Save applies the choice to the list and any home screen shortcuts. Launcher
+  artwork can be visible outside Switchyard; remove cached shortcuts from your
+  launcher if needed. The local copy is removed when the choice/entry is
+  removed; the original is not touched. Pictures and custom letters are not
+  exported in full or sanitized site lists. Colour remains in the full
+  recovery backup. Nothing is fetched from a website for this feature;
+  site-provided favicon fetching is still deferred pending same-origin/profile
+  and redirect-isolation verification.
 - **Home screen icons.** Give a site its own icon that opens the app right there.
 - **Save the list to a file** and bring it back, on this phone or another one.
   This private recovery backup holds names, full addresses, login and alert

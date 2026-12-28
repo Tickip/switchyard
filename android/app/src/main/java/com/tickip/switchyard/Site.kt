@@ -32,6 +32,9 @@ data class Site(
     val group: String? = null,
     /** Browser-only preference on this phone; no automatic external launch and never exported. */
     val externalBrowser: Boolean = false,
+    /** Local decorative override. Neither field travels in a site-list export. */
+    val iconLetter: String? = null,
+    val iconImage: String? = null,
 ) {
     /** Nothing is loaded from it or sent to it until the user has accepted that. */
     val needsHttpYes: Boolean get() = !httpAccepted && !Address.isHttps(url) && !PrivateHost.isIn(url)
@@ -41,6 +44,7 @@ data class Site(
     /** The first letter or digit of the name, for the icon. */
     val letter: String
         get() {
+            SiteIconChoice.letter(iconLetter)?.let { return it }
             var i = 0
             while (i < name.length) {
                 val c = name.codePointAt(i)

@@ -106,6 +106,14 @@ requires confirmation; its own cookies and login session remain separate.
 Switchyard does not transfer saved credentials or resume interrupted
 authorization flows. [More about sign-in and browser mode](docs/usage-and-security.md#what-it-does).
 
+### Can I customize my site's icon?
+
+In **Edit site**, choose a letter/digit, colour, or a local PNG/JPEG.
+Switchyard copies and resizes the chosen picture; it does not fetch icons from
+websites. Home screen shortcuts display the artwork outside the app. Custom
+letters and pictures are not exported in site-list backups.
+[Icon choices and privacy limits](docs/usage-and-security.md#what-it-does).
+
 ### Can I save a picture or share a link?
 
 Hold an ordinary link or supported same-origin raster picture to see native

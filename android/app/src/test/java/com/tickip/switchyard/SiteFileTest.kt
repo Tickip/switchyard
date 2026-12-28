@@ -40,6 +40,26 @@ class SiteFileTest {
         assertFalse(SiteFile.sanitizedShare(grouped).text.contains("group"))
     }
 
+    @Test fun pickedIconsAndCustomLettersStayOnThePhone() {
+        val icon = c.copy(iconLetter = "Z", iconImage = "a".repeat(64), color = 3)
+        assertEquals(listOf(icon), SiteFile.decode(SiteFile.encode(listOf(icon))))
+        val full = SiteFile.export(listOf(icon))
+        assertFalse(full.contains("iconImage"))
+        assertFalse(full.contains("iconLetter"))
+        assertFalse(full.contains(icon.iconImage!!))
+        assertEquals(3, (import(full) as Parsed.Ok).sites.single().color)
+        assertFalse(SiteFile.sanitizedShare(listOf(icon)).text.contains("icon"))
+        val malicious = (file("""[{"address":"https://example.com/","iconLetter":"X","iconImage":"${"b".repeat(64)}"}]""") as Parsed.Ok).sites.single()
+        assertNull(malicious.iconLetter)
+        assertNull(malicious.iconImage)
+        assertEquals(icon.iconImage, ImportPlan(listOf(icon), listOf(malicious)).replace().single().iconImage)
+        assertEquals(icon.iconLetter, ImportPlan(listOf(icon), listOf(malicious)).replace().single().iconLetter)
+        assertNull(ImportPlan(listOf(icon), listOf(malicious.copy(url = "https://other.example/"))).replace().single().iconImage)
+        val bad = SiteFile.decode("""[{"id":"test","address":"https://example.com/","iconImage":"../../other.png","iconLetter":"XX"}]""").single()
+        assertNull(bad.iconImage)
+        assertNull(bad.iconLetter)
+    }
+
     @Test fun storageNamesStayOnThePhone() {
         val named = listOf(a.copy(storage = "id-a"), b.copy(storage = "id-b-x1"))
         assertEquals(named, SiteFile.decode(SiteFile.encode(named)))

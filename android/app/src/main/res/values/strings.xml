@@ -106,6 +106,33 @@
     <string name="first_run">Add your first website to start. You can add more later with the round button.</string>
     <string name="name_label">Name</string>
     <string name="name_hint">Router</string>
+    <string name="site_icon_title">Site icon</string>
+    <string name="site_icon_letter">Letter or digit</string>
+    <string name="site_icon_letter_hint">Automatic from site name</string>
+    <string name="site_icon_color">Icon colour</string>
+    <string name="site_icon_pick">Choose a picture</string>
+    <string name="site_icon_remove">Use letter instead</string>
+    <string name="site_icon_letter_active">Using the letter and colour</string>
+    <string name="site_icon_picture_active">Using a picture, with letter fallback</string>
+    <string name="site_icon_loading">Reading selected picture…</string>
+    <string name="site_icon_invalid">Could not read this picture. Choose a PNG or JPEG up to 8 MiB and 4096 pixels per side (12 million pixels total).</string>
+    <string name="site_icon_changed">This saved entry changed. Reopen its editor before saving.</string>
+    <string name="site_icon_repick">The unsaved picture was not retained. Please choose it again.</string>
+    <string name="site_icon_save_failed">Could not save the picture. Try again or use a letter instead.</string>
+    <string name="site_icon_bad_letter">Enter one letter or digit, or leave blank for the automatic letter.</string>
+    <string name="site_icon_privacy">Pictures are copied and resized on this phone. Picture and custom letter are not included in site-list backups. A home screen shortcut displays the chosen icon on your launcher. Choose a picture you are comfortable displaying there.</string>
+    <string-array name="site_icon_colors">
+        <item>Ocean blue</item>
+        <item>Brick red</item>
+        <item>Forest green</item>
+        <item>Purple</item>
+        <item>Ochre</item>
+        <item>Magenta</item>
+        <item>Royal blue</item>
+        <item>Teal</item>
+        <item>Olive</item>
+        <item>Slate</item>
+    </string-array>
     <string name="address_label">Address</string>
     <string name="address_intro">The same address you would type in a browser. Without http:// or https:// in front, Switchyard uses https for sites on the internet and http for devices at home.</string>
     <string name="address_hint" translatable="false">example.com</string>
@@ -370,10 +397,10 @@
     <!-- Settings -->
     <string name="settings_title">Settings</string>
     <string name="list_label">Your list of sites</string>
-    <string name="list_intro">Keep a private recovery backup for use on another phone. It holds names, full addresses and settings. Passwords and login credentials are not exported, but addresses and labels may contain sensitive information. Keep the backup private.</string>
+    <string name="list_intro">Keep a private recovery backup for use on another phone. It holds names, full addresses and settings. Passwords, login credentials, custom letters and pictures are not exported, but addresses and labels may contain sensitive information. Keep the backup private.</string>
     <string name="export_list">Save private backup</string>
     <string name="export_private_title">Private recovery backup</string>
-    <string name="export_private_warning">This file contains your site names, full URLs (including paths, query strings and fragments), login and alert addresses, and settings. These may reveal private hosts or access-bearing links. Keep it private and choose a trusted destination. Use the sanitized copy instead if you want to share only site origins.</string>
+    <string name="export_private_warning">This file contains your site names, full URLs (including paths, query strings and fragments), login and alert addresses, and settings. Custom letters and pictures are not included. The names and addresses may reveal private hosts or access-bearing links. Keep it private and choose a trusted destination. Use the sanitized copy instead if you want to share only site origins.</string>
     <string name="export_private_save">Save private backup</string>
     <string name="export_sanitized_list">Preview a sanitized sharing copy</string>
     <string name="export_sanitized_title">Review sanitized copy</string>

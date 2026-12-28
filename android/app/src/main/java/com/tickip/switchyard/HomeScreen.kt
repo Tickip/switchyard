@@ -4,11 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Typeface
 import android.graphics.drawable.Icon
 import android.widget.Toast
 
@@ -40,10 +35,23 @@ object HomeScreen {
     fun listChanged(context: Context, sites: List<Site>) {
         val manager = context.getSystemService(ShortcutManager::class.java) ?: return
         try {
-            val pinned = manager.pinnedShortcuts.map { it.id }
+            val pinned = manager.pinnedShortcuts.map { it.id }.filter { it.startsWith(PREFIX) }
             val byKey = sites.associateBy { PREFIX + it.id }
+            val removed = pinned.filter { it !in byKey }
             manager.updateShortcuts(pinned.mapNotNull { byKey[it] }.map { info(context, it) })
-            manager.disableShortcuts(pinned.filter { it !in byKey }, context.getString(R.string.site_gone))
+            // Ask the launcher to remove the selected artwork from disabled shortcuts too.
+            // Launchers may cache old artwork; the user can remove that shortcut manually.
+            try {
+                manager.updateShortcuts(removed.map { id ->
+                    ShortcutInfo.Builder(context, id)
+                        .setShortLabel(context.getString(R.string.site_gone))
+                        .setIcon(Icon.createWithResource(context, R.mipmap.ic_launcher))
+                        .setIntent(Intent(context, MainActivity::class.java).setAction(ACTION_OPEN_SITE)
+                            .putExtra(EXTRA_SITE_ID, id.removePrefix(PREFIX)))
+                        .build()
+                })
+            } catch (_: RuntimeException) { /* Still disable the removed shortcuts. */ }
+            manager.disableShortcuts(removed, context.getString(R.string.site_gone))
         } catch (_: RuntimeException) {
             // Not vital: an icon of a removed site still opens the app, which says so.
         }
@@ -60,19 +68,8 @@ object HomeScreen {
         )
         .build()
 
-    /** The site's letter on its colour, filling the 108dp square Android cuts its icon shape from. */
-    private fun picture(context: Context, site: Site): Bitmap {
-        val size = (108 * context.resources.displayMetrics.density).toInt()
-        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        canvas.drawColor(site.argb)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = size * 0.4f
-            textAlign = Paint.Align.CENTER
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        canvas.drawText(site.letter, size / 2f, size / 2f - (paint.ascent() + paint.descent()) / 2, paint)
-        return bitmap
-    }
+    /** Use the same local choice as the list, with padding for launcher adaptive masks. */
+    private fun picture(context: Context, site: Site) = SiteIcons.picture(
+        context, site, (108 * context.resources.displayMetrics.density).toInt(), adaptive = true
+    )
 }

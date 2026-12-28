@@ -57,7 +57,13 @@ object SiteFile {
     // ── the phone's own copy ─────────────────────────────────────────
 
     fun encode(sites: List<Site>): String = JSONArray().apply {
-        sites.forEach { put(json(it).put("id", it.id).put("storage", it.storage).put("notes", it.notes.name).put("background", it.background).put("httpAccepted", it.httpAccepted).put("identifyApp", it.identifyApp).put("externalBrowser", it.externalBrowser)) }
+        sites.forEach { site ->
+            put(json(site).put("id", site.id).put("storage", site.storage).put("notes", site.notes.name)
+                .put("background", site.background).put("httpAccepted", site.httpAccepted)
+                .put("identifyApp", site.identifyApp).put("externalBrowser", site.externalBrowser)
+                .apply { SiteIconChoice.letter(site.iconLetter)?.let { put("iconLetter", it) } }
+                .apply { SiteIconChoice.ref(site.iconImage)?.let { put("iconImage", it) } })
+        }
     }.toString()
 
     fun decode(text: String?): List<Site> = try {
@@ -72,6 +78,8 @@ object SiteFile {
                 httpAccepted = o.opt("httpAccepted") == true,
                 identifyApp = o.opt("identifyApp") == true,
                 externalBrowser = o.opt("externalBrowser") == true,
+                iconLetter = SiteIconChoice.letter(o.opt("iconLetter") as? String),
+                iconImage = SiteIconChoice.ref(o.opt("iconImage") as? String),
             )
         }.distinctBy { it.id }
     } catch (_: JSONException) {
@@ -197,5 +205,5 @@ class ImportPlan(private val existing: List<Site>, private val file: List<Site>)
     fun add(): List<Site> = existing + file.filter { it.url !in known }
 
     /** The file's list instead; sites with the same address keep their id, so their icons, logins, last page and permissions stay. */
-    fun replace(): List<Site> = file.map { s -> known[s.url]?.let { s.copy(id = it.id, notes = it.notes, background = it.background, httpAccepted = it.httpAccepted, identifyApp = it.identifyApp, externalBrowser = it.externalBrowser) } ?: s }
+    fun replace(): List<Site> = file.map { s -> known[s.url]?.let { s.copy(id = it.id, notes = it.notes, background = it.background, httpAccepted = it.httpAccepted, identifyApp = it.identifyApp, externalBrowser = it.externalBrowser, iconLetter = it.iconLetter, iconImage = it.iconImage) } ?: s }
 }

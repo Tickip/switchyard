@@ -45,6 +45,68 @@
 
         <TextView
             style="@style/Label"
+            android:text="@string/site_icon_title" />
+
+        <ImageView
+            android:id="@+id/icon_preview"
+            android:layout_width="72dp"
+            android:layout_height="72dp"
+            android:layout_marginVertical="8dp"
+            android:importantForAccessibility="no"
+            android:contentDescription="@null"
+            android:scaleType="fitCenter" />
+
+        <TextView
+            style="@style/Label"
+            android:labelFor="@id/icon_letter"
+            android:text="@string/site_icon_letter" />
+
+        <EditText
+            android:id="@+id/icon_letter"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="@string/site_icon_letter_hint"
+            android:inputType="textNoSuggestions"
+            android:importantForAutofill="no"
+            android:imeOptions="actionDone|flagNoPersonalizedLearning"
+            android:maxLength="4"
+            android:maxLines="1" />
+
+        <TextView
+            style="@style/Label"
+            android:labelFor="@id/icon_color"
+            android:text="@string/site_icon_color" />
+
+        <Spinner
+            android:id="@+id/icon_color"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp" />
+
+        <TextView
+            android:id="@+id/icon_status"
+            style="@style/Hint"
+            android:accessibilityLiveRegion="polite"
+            android:text="@string/site_icon_letter_active" />
+
+        <Button
+            android:id="@+id/icon_pick"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/site_icon_pick" />
+
+        <Button
+            android:id="@+id/icon_remove"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/site_icon_remove" />
+
+        <TextView
+            style="@style/Hint"
+            android:text="@string/site_icon_privacy" />
+
+        <TextView
+            style="@style/Label"
             android:labelFor="@id/address"
             android:text="@string/address_label" />
 

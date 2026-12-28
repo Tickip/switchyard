@@ -12,6 +12,7 @@ import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.ListView
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -182,9 +183,10 @@ class SitePicker(private val activity: Activity, private val prefs: Prefs, priva
             val site = sites[position]
             val current = site.id == currentId
             view.isActivated = site.id == targetId
-            view.findViewById<TextView>(R.id.letter).apply {
-                text = site.letter
+            view.findViewById<ImageView>(R.id.letter).apply {
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(site.argb) }
+                clipToOutline = true
+                setImageBitmap(SiteIcons.picture(activity, site, (36 * dp).toInt()))
             }
             view.findViewById<TextView>(R.id.name).apply {
                 text = activity.displayLabel(site.name)
@@ -232,7 +234,7 @@ class SitePicker(private val activity: Activity, private val prefs: Prefs, priva
             item(R.string.start_page) { hide(); actions.startPage(site) }
             item(R.string.edit_site) { hide(); actions.edit(site) }
             item(R.string.change_group) { editGroup(site) }
-            item(R.string.add_to_home) { HomeScreen.add(activity, site) }
+            item(R.string.add_to_home) { prefs.site(site.id)?.let { HomeScreen.add(activity, it) } }
             addMoveItems(menu, site)
             item(R.string.delete_site) { hide(); actions.delete(site) }
         }.show()
@@ -405,7 +407,9 @@ object SiteChanges {
         val left = before.map { it.url } - sites.map { it.url }.toSet()
         if (left.isNotEmpty()) LoginStore(activity).forget { scope -> left.any { scope.isFor(it) } && sites.none { scope.isFor(it.url) } }
         Profiles.removeUnused(prefs)
-        HomeScreen.listChanged(activity, sites)
+        val current = prefs.sites
+        SiteIcons.keepOnly(activity, current)
+        HomeScreen.listChanged(activity, current)
         FeedKeys(activity).keepOnly(sites)
         Alerts.listChanged(activity, sites)
         WebNotes.listChanged(activity, prefs.sites)
