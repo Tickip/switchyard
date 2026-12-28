@@ -93,7 +93,9 @@ narrow phone width, large font, and with TalkBack/keyboard controls, check:
   picker, editing, all confirmation buttons, back navigation, settings and
   updater (GitHub only). Check single/plural notifications and downloads.
 - English XA: long site names, settings paragraphs, multi-button confirmations,
-  progress bars, page tools, share/add/replace dialogs. No clipping, obscured
+  progress bars, page tools, held-link and picture menus, share/add/replace
+  dialogs. Changing theme or language with a context menu open dismisses
+  the old native menu without reloading the WebView. No clipping, obscured
   controls, or unexpanded app-owned prose.
 - Arabic XB and an actual Arabic/Hebrew system locale using English fallback:
   mirrored layout, start/end alignment, focus order, list search and reorder,
@@ -102,6 +104,7 @@ narrow phone width, large font, and with TalkBack/keyboard controls, check:
 - Use a synthetic address such as https://example.com:8443/portal?q=abc%20def#section
   inside a sentence and on its own. Verify the address is in logical order in
   add/share/link/certificate/HTTP/login/clear-data/browser/download prompts,
+  and the held-link/picture confirmation,
   site rows and the sanitized preview. Test an RTL site name and filename, then
   check the adjacent punctuation and URL remain distinguishable. Confirm that
   copying or opening the Page Tools URL, saving/editing, and exporting a list

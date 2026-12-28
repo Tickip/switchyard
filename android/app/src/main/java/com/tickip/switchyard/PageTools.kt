@@ -105,7 +105,7 @@ class PageTools(
         val tab = current()
         val page = snapshot()
         toolbar.visibility = if (tab == null) View.GONE else View.VISIBLE
-        name.text = tab?.site?.name.orEmpty()
+        name.text = activity.displayLabel(tab?.site?.name)
         menuButton.isEnabled = page != null
         if (menuPage != null && (menuPage != page ||
                 contextMenuStamp?.let { it != page?.tab?.contextStamp() } == true)) dismissMenu()
@@ -224,7 +224,7 @@ class PageTools(
             else if (!ExternalBrowser.launch(activity, url)) say(R.string.external_browser_missing)
         }
         fun text(url: String, exact: Boolean) = buildString {
-            append(activity.getString(R.string.external_browser_address, url))
+            append(activity.getString(R.string.external_browser_address, activity.displayAddress(url)))
             append("\n\n").append(activity.getString(R.string.external_browser_privacy))
             if (exact) append("\n\n").append(activity.getString(R.string.context_exact_warning))
             if (!Address.isHttps(url)) append("\n\n").append(activity.getString(R.string.external_browser_http_warning))

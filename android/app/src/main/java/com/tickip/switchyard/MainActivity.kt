@@ -975,7 +975,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
                     .setType(picture.kind.mime)
                     .putExtra(Intent.EXTRA_STREAM, uri)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                intent.clipData = ClipData.newUri(contentResolver, "Picture", uri)
+                intent.clipData = ClipData.newUri(contentResolver, getString(R.string.picture_share_label), uri)
                 startActivity(Intent.createChooser(intent, getString(R.string.context_share_image)))
             } catch (_: ActivityNotFoundException) {
                 Toast.makeText(this, R.string.picture_saved_not_shared, Toast.LENGTH_LONG).show()
