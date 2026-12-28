@@ -28,3 +28,14 @@ class LocalizationCheckTest(unittest.TestCase):
         self.assertTrue(self.compare(source, '<plurals name="n"><item quantity="other">%1$s cosas</item></plurals>'))
         # Languages with other categories may add them; every added form must keep arguments.
         self.assertEqual([], self.compare(source, '<plurals name="n"><item quantity="other">%1$d</item><item quantity="few">%1$d</item></plurals>', "ar"))
+
+
+    def test_string_arrays_preserve_order_length_and_format_arguments(self):
+        source = '<string-array name="modes"><item>@string/device</item><item>Fixed %1$d%%</item></string-array>'
+        self.assertEqual([], self.compare(source,
+            '<string-array name="modes"><item>@string/device</item><item>Fijo %1$d%%</item></string-array>'))
+        errors = self.compare(source,
+            '<string-array name="modes"><item>@string/other</item><item>Fijo %1$s</item><item>Extra</item></string-array>')
+        self.assertTrue(any("array length" in e for e in errors))
+        self.assertTrue(any("resource reference" in e for e in errors))
+        self.assertTrue(any("format arguments" in e for e in errors))

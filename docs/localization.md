@@ -28,7 +28,9 @@ languages fall back to English where there is no app translation.
    warnings and plurals; never convert a number to fixed text. Keep \n where
    paragraph separation improves readability. Escape XML special characters
    and Android string escapes as required. Use real target-language plural
-   categories (always other, Spanish one and other). Do not translate names,
+   categories (always other, Spanish one and other). Keep string-array
+   item count and order; translate each label without changing its indexed
+   meaning or resource references. Do not translate names,
    addresses, filenames, passwords, keys, JSON fields, URLs or protocol values
    supplied by the user or website at runtime.
 4. Keep the distinction between website notification permissions and
@@ -46,7 +48,7 @@ languages fall back to English where there is no app translation.
        python3 -m unittest discover -s tools -p test_check_localizations.py
 
    Substitute the new directory qualifier for es. The checker compares all
-   keys and format tokens and validates plural availability, including the
+   keys, format tokens, string-array order/length and plural availability, including the
    separately maintained GitHub strings. For additional languages, review
    required plural categories against Android/CLDR; the checker permits
    language-specific forms but requires other.

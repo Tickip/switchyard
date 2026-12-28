@@ -3,7 +3,7 @@
 This records the application dependencies declared by the current Android build,
 with the known upstream licenses. Declared versions can differ from those
 selected by Gradle due to transitive dependency resolution. This is not yet a
-complete inventory of the packaged APK; see [dependency verification](tools/dependency-verification.md)
+complete inventory of either packaged APK; see [dependency verification](tools/dependency-verification.md)
 for the release-runtime and artifact audit that is still required.
 
 ## AndroidX SwipeRefreshLayout 1.1.0 (declared; Apache License 2.0)
@@ -13,14 +13,16 @@ https://developer.android.com/jetpack/androidx/releases/swiperefreshlayout
 Copyright The Android Open Source Project. Licensed under the Apache License, Version 2.0:
 https://www.apache.org/licenses/LICENSE-2.0
 
-## AndroidX Core 1.1.0 (declared; Apache License 2.0)
+## AndroidX Core 1.1.0 (declared for GitHub only; Apache License 2.0)
 
 https://developer.android.com/jetpack/androidx/releases/core
 
 Copyright The Android Open Source Project. Licensed under Apache License 2.0
-(link above). Core is declared explicitly for FileProvider in this app; its
-resolved version and the licenses of its transitive dependencies must be
-confirmed against the release runtime classpath.
+(link above). Core is declared explicitly for the GitHub APK's update
+FileProvider. The opt-in F-Droid build omits that direct declaration and the
+provider, but may still resolve Core transitively. Confirm the actual
+resolved versions and the licenses of their transitive dependencies in both
+the default and store release runtime classpaths.
 
 ## AndroidX WebKit 1.14.0 (declared; Apache License 2.0)
 

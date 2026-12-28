@@ -53,7 +53,7 @@ them. Stable does not imply compatible with the current SDK, Kotlin or AGP.
 | [Android Gradle Plugin](https://developer.android.com/build/releases/agp-9-5-0-release-notes) | 8.7.3 | 9.5.3 | build |
 | [Kotlin Gradle plugin](https://kotlinlang.org/docs/releases.html) | 2.0.21 | 2.5.0 | build, implicit stdlib dependency |
 | [AndroidX SwipeRefreshLayout](https://developer.android.com/jetpack/androidx/releases/swiperefreshlayout) | 1.1.0 | 1.2.0 | app |
-| [AndroidX Core](https://developer.android.com/jetpack/androidx/releases/core) | 1.1.0 | 1.20.0 | app |
+| [AndroidX Core](https://developer.android.com/jetpack/androidx/releases/core) | 1.1.0 | 1.20.0 | GitHub app direct; may be store transitive |
 | [AndroidX WebKit](https://developer.android.com/jetpack/androidx/releases/webkit) | 1.14.0 | 1.18.0 | app |
 | [AndroidX Test runner](https://developer.android.com/jetpack/androidx/releases/test) | 1.6.2 | 1.7.0 | instrumentation |
 | [AndroidX Test ext:junit](https://developer.android.com/jetpack/androidx/releases/test) | 1.2.1 | 1.3.0 | instrumentation |
@@ -129,13 +129,24 @@ ones. Do not use that as the sole evidence of trust.
    debug/release runtime and compile graphs, JVM and instrumentation test
    classpaths, plugin/buildscript and lint dependencies, tool artifacts
    (including platform-specific classifiers), plus each source repository.
-   For example, run `./gradlew :app:dependencies --configuration releaseRuntimeClasspath`
-   and `./gradlew :app:dependencyInsight --dependency androidx.core:core --configuration releaseRuntimeClasspath`
-   from the Android project when permitted.
+   Record both distribution configurations separately from the Android
+   project, when permitted (these are graph queries, not release signing):
+
+   ```sh
+   ./gradlew :app:dependencies --configuration debugRuntimeClasspath
+   ./gradlew :app:dependencies --configuration releaseRuntimeClasspath
+   ./gradlew :app:dependencyInsight --dependency androidx.core:core --configuration releaseRuntimeClasspath
+   ./gradlew -Pfdroid=true :app:dependencies --configuration fdroidDebugRuntimeClasspath
+   ./gradlew -Pfdroid=true :app:dependencies --configuration fdroidReleaseRuntimeClasspath
+   ./gradlew -Pfdroid=true :app:dependencyInsight --dependency androidx.core:core --configuration fdroidReleaseRuntimeClasspath
+   ```
+
+   Also record corresponding compile, unit-test, instrumentation and lint
+   configurations for each variant.
 2. In the isolated environment, generate a **candidate** SHA-256 verification
    file with `./gradlew --write-verification-metadata sha256` and collect
    artifacts from the actual debug, unit, lint and instrumentation build
-   task paths. Include release configuration artifacts without performing
+   task paths for both the default GitHub and opt-in F-Droid variants. Include release configuration artifacts without performing
    release signing. Gradle may not see every artifact until task execution,
    and different runner platforms may resolve different classifiers.
    Cover POM/.module metadata as well as binaries and all plugins. Keep the
@@ -158,9 +169,10 @@ ones. Do not use that as the sole evidence of trust.
    actual task paths; a synthetic test with an incorrect checksum and
    missing dependency entry must fail before unverified code runs. Update
    only the audited entries on subsequent dependency changes.
-5. Review the actual `releaseRuntimeClasspath` and the packaged APK/license
-   material, record resolved components/versions, their exact licenses and
-   required notices, and compare with [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
+5. Review the actual default `releaseRuntimeClasspath` and opt-in
+   `fdroidReleaseRuntimeClasspath` plus each packaged APK/license material.
+   Record resolved components/versions, their exact licenses and required
+   notices, and compare with [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
    Keep build-only and instrumentation/JVM test dependencies distinct
    from the production APK. The current notice correction records direct
    declarations and the implicit Kotlin standard library, not a complete
