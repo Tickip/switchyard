@@ -209,6 +209,22 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     fun flush() = cookies.flush()
 
     /** [shown]: it is the one on screen. [runs]: it goes on whether or not it is; see [RunRule]. */
+    /** Native confirmation for this exact visible document, not reusable by another tab. */
+    internal fun confirmFullscreen(generation: Long, address: String): Boolean {
+        if (!pageToolsReady || !host.isShown(this) || generation != pageToolsGeneration ||
+            web.url != address || !Address.sameOrigin(address, site.url)) return false
+        fullscreenActivation.confirmNext(SystemClock.elapsedRealtime(), generation, address)
+        return true
+    }
+
+    internal fun revokeFullscreenAuthorization() = fullscreenActivation.clear()
+
+    private fun fullscreenInput() {
+        if (!closed && host.isShown(this)) {
+            web.url?.let { fullscreenActivation.onInput(SystemClock.elapsedRealtime(), pageToolsGeneration, it) }
+        }
+    }
+
     fun run(shown: Boolean, runs: Boolean) {
         if (!shown) fullscreenActivation.clear()
         web.setRuns(runs)
@@ -343,7 +359,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
                 gate.onTouch()
                 if (event.keyCode in enterKeys) downloads.onTap(SystemClock.elapsedRealtime())
                 if (event.repeatCount == 0 && (event.keyCode in enterKeys || event.keyCode == KeyEvent.KEYCODE_SPACE)) {
-                    if (host.isShown(this)) fullscreenActivation.onInput(SystemClock.elapsedRealtime())
+                    fullscreenInput()
                 }
             }
             false
@@ -358,17 +374,17 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.x; downY = event.y
                     isTap = true
-                    if (host.isShown(this)) fullscreenActivation.onInput(SystemClock.elapsedRealtime())
+                    fullscreenInput()
                     askWhetherScrolled(event.x, event.y)
                 }
                 MotionEvent.ACTION_MOVE -> if (hypot(event.x - downX, event.y - downY) > slop) {
                     isTap = false
-                    fullscreenActivation.clear()
+                    fullscreenActivation.clearInput()
                 }
                 MotionEvent.ACTION_UP -> if (isTap) downloads.onTap(SystemClock.elapsedRealtime())
-                MotionEvent.ACTION_CANCEL -> fullscreenActivation.clear()
+                MotionEvent.ACTION_CANCEL -> fullscreenActivation.clearInput()
                 // Two fingers zoom; they never refresh or grant a fullscreen takeover.
-                MotionEvent.ACTION_POINTER_DOWN -> { touches++; pageScrolled = true; isTap = false; fullscreenActivation.clear() }
+                MotionEvent.ACTION_POINTER_DOWN -> { touches++; pageScrolled = true; isTap = false; fullscreenActivation.clearInput() }
             }
             false
         }
@@ -389,6 +405,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
             val url = uri.toString()
             // Frames inside the page load what they like, but don't open apps.
             if (!request.isForMainFrame) return Address.parse(url) == null && uri.scheme !in setOf("about", "data", "blob")
+            fullscreenActivation.clear()
             gate.onNavigation(request.isRedirect, request.hasGesture())
             // Only right after the user opened the site: a page can't bring this screen up later.
             if (request.isRedirect && gate.isFirstLoad && Route.of(url, site, prefs.sites) == Route.Outside && Route.isMove(url, site)) {
@@ -434,7 +451,8 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
                 downloads.onNewPage()
             }
             settled(url)
-            // A fragment or SPA history change also invalidates an open page menu.
+            // A fragment or SPA history change invalidates an open menu and fullscreen grants.
+            fullscreenActivation.clear()
             host.onTabChanged(this@SiteTab)
         }
 
@@ -518,7 +536,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
 
         override fun onShowCustomView(view: View, callback: CustomViewCallback) {
             val eligible = !closed && host.isShown(this@SiteTab) && problem == null
-            if (fullscreenActivation.consume(SystemClock.elapsedRealtime(), eligible)) {
+            if (fullscreenActivation.consume(SystemClock.elapsedRealtime(), eligible, pageToolsGeneration, web.url)) {
                 host.showFullscreen(this@SiteTab, view, callback)
             } else callback.onCustomViewHidden()
         }

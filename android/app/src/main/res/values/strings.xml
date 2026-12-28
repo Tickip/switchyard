@@ -45,6 +45,11 @@
 
     <!-- Page tools, using the current loaded document only. -->
     <string name="fullscreen_back_hint">Full screen. Press Back to exit.</string>
+    <string name="fullscreen_allow_next">Allow next full-screen request</string>
+    <string name="fullscreen_allow_title">Allow this page to go full screen once?</string>
+    <string name="fullscreen_allow_message">For the next 20 seconds, this page can make one full-screen request. Use this if the full-screen button in the player does not work with your accessibility controls. The page could use this permission before you press its button. Changing pages or sites, or leaving the app, cancels it. Press Back to exit full screen.</string>
+    <string name="fullscreen_allow_confirm">Allow once</string>
+    <string name="fullscreen_allow_ready">Allowed once for 20 seconds. Use the full-screen button in the player now.</string>
     <string name="page_tools">Page tools</string>
     <string name="page_address_other">Not on this site’s usual address</string>
     <string name="page_address_privacy">An address can contain private information. Review it before copying, sharing or opening it outside Switchyard.</string>

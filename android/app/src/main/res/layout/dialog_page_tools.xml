@@ -58,6 +58,12 @@
             android:text="@string/page_find" />
 
         <Button
+            android:id="@+id/page_allow_fullscreen"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/fullscreen_allow_next" />
+
+        <Button
             android:id="@+id/page_print"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

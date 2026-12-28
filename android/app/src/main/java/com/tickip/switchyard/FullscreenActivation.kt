@@ -1,24 +1,45 @@
 package com.tickip.switchyard
 
 /**
- * WebView's custom-view callback has no isUserGesture flag. In addition to WebView's own
- * fullscreen policy, require recent native page input, once per gesture. A hidden, closed
- * or replaced page cannot use an old grant; the host checks visibility again at entry.
+ * WebView custom-view callbacks have no isUserGesture flag. Require recent native
+ * page input, or explicit native confirmation for the next request. Both are
+ * one-use and bound to the particular tab and current document/address.
  */
 class FullscreenActivation {
-    private var lastInput: Long? = null
+    private data class Grant(val at: Long, val generation: Long, val address: String)
+    private var input: Grant? = null
+    private var confirmed: Grant? = null
 
-    fun onInput(now: Long) { lastInput = now }
+    fun onInput(now: Long, generation: Long, address: String) {
+        input = Grant(now, generation, address)
+    }
 
-    fun clear() { lastInput = null }
+    /** Only the native page menu issues this, never a web message or page script. */
+    fun confirmNext(now: Long, generation: Long, address: String) {
+        clear()
+        confirmed = Grant(now, generation, address)
+    }
 
-    fun consume(now: Long, eligible: Boolean): Boolean {
-        val input = lastInput
-        lastInput = null
-        return eligible && input != null && now >= input && now - input <= INPUT_MS
+    /** A scroll or cancelled gesture is not input; a separate explicit grant is unaffected. */
+    fun clearInput() { input = null }
+
+    fun clear() {
+        input = null
+        confirmed = null
+    }
+
+    fun consume(now: Long, eligible: Boolean, generation: Long, address: String?): Boolean {
+        fun valid(grant: Grant?, limit: Long) =
+            grant != null && grant.generation == generation && grant.address == address &&
+                now >= grant.at && now - grant.at <= limit
+        val allowed = eligible && (valid(input, INPUT_MS) || valid(confirmed, CONFIRM_MS))
+        // A rejected or successful request alike spends every grant.
+        clear()
+        return allowed
     }
 
     companion object {
         private const val INPUT_MS = 5_000L
+        private const val CONFIRM_MS = 20_000L
     }
 }

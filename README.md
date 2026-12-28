@@ -40,7 +40,12 @@ no signing key, password or token is stored in it or its history.
   WebView (orientation changes resize the existing player, rather than forcing
   an orientation). Leaving the app or switching sites exits fullscreen. Hidden
   sites cannot request it, and it needs recent touch or keyboard input on the
-  page. This does not grant camera, microphone or other web permissions.
+  page. If an accessibility service activates a player control without a
+  native touch/key event, choose **Page tools > Allow next full-screen request**
+  and confirm. The current document of the visible site gets permission to make one
+  request for up to 20 seconds; the page could use it before you select the
+  player control. New pages, site switches and leaving the app revoke it.
+  This does not grant camera, microphone or other web permissions.
 - **Every site on its own.** Each site has its own cookies, logins and stored
   data, also when several run on one machine under different ports.
 - **Links** within a site stay there. A link to another site in your list

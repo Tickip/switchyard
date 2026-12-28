@@ -104,7 +104,10 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         prompter = LoginPrompter(this, logins)
         links = LinkPrompter(this)
         picker = SitePicker(this, prefs, this)
-        pageTools = PageTools(this, current = { shown }, openOutside = ::openOutside)
+        pageTools = PageTools(this, current = { shown }, openOutside = ::openOutside,
+            confirmFullscreen = { tab, generation, address ->
+                canAsk(tab) && !isFinishing && !isDestroyed && tab.confirmFullscreen(generation, address)
+            })
         fullscreen = FullscreenView(this, findViewById(R.id.main_content), findViewById(R.id.fullscreen_surface))
         updates = ChannelUpdates(this, prefs)
         downloadBar = Bar(findViewById(R.id.download_bar))
@@ -139,6 +142,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         positionDialog?.dismiss()
+        shown?.revokeFullscreenAuthorization()
         fullscreen.hide()
         pageTools.dismiss()
         takeIntent(intent)

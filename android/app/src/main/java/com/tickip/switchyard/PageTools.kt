@@ -31,6 +31,7 @@ class PageTools(
     private val activity: Activity,
     private val current: () -> SiteTab?,
     private val openOutside: (Uri) -> Unit,
+    private val confirmFullscreen: (SiteTab, Long, String) -> Boolean,
 ) {
     private data class Page(val tab: SiteTab, val address: PageAddress, val generation: Long)
 
@@ -134,6 +135,34 @@ class PageTools(
         action(R.id.page_browser) { openOutside(Uri.parse(page.address.url)) }
         action(R.id.page_find) { startFind(page) }
         action(R.id.page_print) { print(page) }
+        // Assistive technologies can invoke WebView virtual controls without native touch/key events.
+        // A native confirmation gives one tightly scoped grant instead of weakening the gate.
+        view.findViewById<View>(R.id.page_allow_fullscreen).isEnabled = !page.address.otherOrigin
+        action(R.id.page_allow_fullscreen) { askFullscreen(page) }
+        box.show()
+    }
+
+    private fun askFullscreen(page: Page) {
+        if (page.address.otherOrigin || snapshot() != page) return say(R.string.page_address_changed)
+        closeFind()
+        menuPage = page
+        val box = AlertDialog.Builder(activity)
+            .setTitle(R.string.fullscreen_allow_title)
+            .setMessage(R.string.fullscreen_allow_message)
+            .setPositiveButton(R.string.fullscreen_allow_confirm) { _, _ ->
+                val stillCurrent = menuPage == page && snapshot() == page
+                dismissMenu()
+                if (stillCurrent && confirmFullscreen(page.tab, page.generation, page.address.url)) {
+                    page.tab.web.requestFocus()
+                    say(R.string.fullscreen_allow_ready)
+                } else say(R.string.page_address_changed)
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .create()
+        box.setOnDismissListener {
+            if (menu === box) { menu = null; menuPage = null }
+        }
+        menu = box
         box.show()
     }
 
