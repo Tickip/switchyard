@@ -187,8 +187,8 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         cancelPageExport?.invoke()
     }
 
-    private fun healthyExportDocument() = isCurrent() && problem == null && web.visibility == View.VISIBLE &&
-        host.pageExportVisible(this)
+    private fun healthyExportDocument() = isCurrent() && problem == null &&
+        Address.sameOrigin(web.url, site.url) && web.visibility == View.VISIBLE && host.pageExportVisible(this)
 
     /** Main thread: reject callbacks from a closed or superseded profile. */
     internal fun isCurrent() = !closed && prefs.site(site.id)?.let { !it.externalBrowser && SiteStorage.sameRevision(it, site) } == true
@@ -754,7 +754,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     private fun download(url: String, userAgent: String?, disposition: String?, type: String?, size: Long, source: WebView = web) {
         if (!isCurrent()) return
         val generated = url.startsWith("blob:") || url.startsWith("data:")
-        if (generated && (problem != null || source !== web)) {
+        if (generated && (problem != null || source !== web || !Address.sameOrigin(web.url, site.url))) {
             downloads.onNewPage()
             host.pageExportFailed(this, R.string.download_blob_changed)
             return
@@ -884,7 +884,10 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         lateinit var file: FileOffer
         lateinit var cancel: () -> Unit
 
-        fun sameDocument() = isCurrent() && problem == null && web.url == page && exportEpoch == generation
+        // Once approved, collection may finish while hidden, but only from the
+        // same healthy original document of the saved site's own origin.
+        fun sameDocument() = isCurrent() && problem == null && Address.sameOrigin(page, site.url) &&
+            web.url == page && exportEpoch == generation
         fun live() = sameDocument() && state.live(exportEpoch, web.url, SystemClock.elapsedRealtime())
         fun report(res: Int) {
             if (reported || !isCurrent()) return

@@ -68,6 +68,9 @@ class PageExportTest {
         assertArrayEquals(binary, PageExport.decodeData("data:application/octet-stream,%FF%00"))
         assertArrayEquals(binary, PageExport.decodeData("data:application/octet-stream;base64,%2FwA%3D"))
         assertArrayEquals(byteArrayOf(43, 43), PageExport.decodeData("data:,+%2B"))
+        assertArrayEquals(byteArrayOf(35), PageExport.decodeData("data:,%23"))
+        assertNull(PageExport.decodeData("data:,abc#fragment"))
+        assertNull(PageExport.decodeData("data:;base64,QUJD#fragment"))
         assertArrayEquals(byteArrayOf(), PageExport.decodeData("data:;base64,"))
         assertArrayEquals(byteArrayOf(65, 66, 67), PageExport.decodeData("data:;base64,QUJD"))
     }

@@ -67,7 +67,8 @@ internal object PageExport {
 
     /** Validate every byte and the exact decoded size before allocating any output. */
     private fun payload(data: String, maxBytes: Int = MAX_BYTES): Payload? {
-        if (!data.startsWith("data:") || data.length > MAX_ENCODED) return null
+        // A raw fragment delimiter is not a file byte; require percent-escaped %23 instead.
+        if (!data.startsWith("data:") || data.length > MAX_ENCODED || '#' in data) return null
         val comma = data.indexOf(',')
         if (comma !in 5 until HEADER_MAX || data.substring(0, comma).any { it.code !in 32..126 }) return null
         val base64 = data.substring(0, comma).endsWith(";base64", ignoreCase = true)

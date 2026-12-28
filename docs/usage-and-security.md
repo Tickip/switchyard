@@ -504,9 +504,11 @@ the background check described above. The answer is JSON, 64 KB at most:
 - Files a page makes itself (some "Export" buttons) can be 20 MiB at most.
   The app uses the cleaned suggested name when WebView supplies one; if not,
   a generic name is used. A generated export must remain in its original
-  document, be handed over within 30 seconds, and fit the bounded in-memory
-  queue. If the page has revoked the file or its content security policy
-  blocks recovery, the app cannot bypass it. When WebView reports the
+  document at the saved site origin, be handed over within 30 seconds, and
+  fit the bounded in-memory queue. Once approved, collection can finish while
+  the same document is hidden; a changed page cannot complete the old export.
+  If the page has revoked the file or its content security policy blocks
+  recovery, the app cannot bypass it. When WebView reports the
   failed export, the app offers to open the saved site in a browser after
   confirmation. It never forwards the blob/data address.
 - After **Forget**, a site you are logged in to may stay open until the app is
