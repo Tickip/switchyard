@@ -421,7 +421,13 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         fun moved(page: String?) = (Address.loginPage(Address.parse(page)?.let { it.path + (it.query?.let { q -> "?$q" } ?: "") } ?: "", address)
             as? Address.LoginPage.Ok)?.url
         val new = site.copy(url = address, loginUrl = moved(site.loginUrl), feedUrl = moved(site.feedUrl))
-        SiteChanges.listChanged(this, prefs, SiteList.put(prefs.sites, new))
+        val sites = prefs.sites
+        val proposed = SiteList.put(sites, new)
+        SiteFile.changeLimit(sites, proposed)?.let {
+            Toast.makeText(this, it.messageRes(), Toast.LENGTH_LONG).show()
+            return
+        }
+        SiteChanges.listChanged(this, prefs, proposed)
         catchUp()
     }
 

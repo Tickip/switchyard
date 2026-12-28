@@ -78,7 +78,80 @@ class SiteFileTest {
         assertEquals(Parsed.NotAList, file("7"))
         assertEquals(Parsed.NotAList, file("[]", """"app":"other","format":1"""))
         assertEquals(Parsed.TooNew, file("[]", """"app":"switchyard","format":2"""))
-        assertEquals(Parsed.NotAList, file((0..SiteFile.MAX_SITES).joinToString(",", "[", "]") { "{}" }))
+        assertEquals(Parsed.TooLarge, file((0..SiteFile.MAX_RECOVERY_SITES).joinToString(",", "[", "]") { "{}" }))
+        assertEquals(Parsed.TooLarge, import(" ".repeat(SiteFile.MAX_RECOVERY_BYTES + 1)))
+    }
+
+    private fun many(count: Int) = (1..count).map { i ->
+        Site("site-$i", "Site $i", "https://site-$i.example/")
+    }
+
+    private fun atByteLimit(): Site {
+        val start = c.copy(url = "https://example.com/")
+        val room = SiteFile.MAX_BYTES - SiteFile.size(listOf(start)).bytes
+        // A non-ASCII path takes two UTF-8 bytes for each é, not one Kotlin character.
+        return start.copy(url = start.url + "é".repeat(room / 2) + "x".repeat(room % 2))
+    }
+
+    @Test fun countLimitIncludesCombinedImportsAndManualAdds() {
+        val atLimit = many(SiteFile.MAX_SITES)
+        assertEquals(null, SiteFile.size(atLimit).limit)
+        assertEquals(null, SiteFile.changeLimit(atLimit.dropLast(1), atLimit))
+        assertEquals(SiteFile.Limit.COUNT, SiteFile.changeLimit(atLimit, atLimit + c))
+        val plan = ImportPlan(atLimit, listOf(c))
+        assertEquals(SiteFile.Limit.COUNT, SiteFile.changeLimit(atLimit, plan.add()))
+        assertEquals(null, SiteFile.size(plan.replace()).limit)
+    }
+
+    @Test fun checkSerializedUtf8BytesNotCharacterCount() {
+        val full = atByteLimit()
+        val text = SiteFile.export(listOf(full))
+        assertTrue(text.length < SiteFile.MAX_BYTES)
+        assertEquals(SiteFile.MAX_BYTES, SiteFile.size(listOf(full), text).bytes)
+        assertEquals(null, SiteFile.changeLimit(emptyList(), listOf(full)))
+        assertTrue(import(text) is Parsed.Ok)
+
+        val over = full.copy(url = full.url + "x")
+        assertEquals(SiteFile.MAX_BYTES + 1, SiteFile.size(listOf(over)).bytes)
+        assertEquals(SiteFile.Limit.BYTES, SiteFile.changeLimit(listOf(full), listOf(over)))
+        // Both pieces separately fit, but a merge would not.
+        assertEquals(SiteFile.Limit.BYTES, SiteFile.changeLimit(listOf(full), ImportPlan(listOf(full), listOf(a)).add()))
+    }
+
+    @Test fun legacyListsStayIntactAndRequireRecoveryWhenImported() {
+        val old = many(SiteFile.MAX_SITES + 1)
+        assertEquals(old, SiteFile.decode(SiteFile.encode(old)))
+        val recovered = import(SiteFile.export(old)) as Parsed.Ok
+        assertEquals(0, recovered.skipped)
+        assertEquals(old.map { it.url }, recovered.sites.map { it.url })
+        assertEquals(SiteFile.Limit.COUNT, SiteFile.size(recovered.sites).limit)
+        assertEquals(null, SiteFile.size(recovered.sites).recoveryLimit)
+        assertEquals(null, SiteFile.changeLimit(old, old.reversed()))
+        assertEquals(null, SiteFile.changeLimit(old, old.dropLast(1)))
+        assertEquals(SiteFile.Limit.COUNT, SiteFile.changeLimit(old, old + c))
+
+        val full = atByteLimit()
+        val over = full.copy(url = full.url + "abc")
+        assertEquals(SiteFile.Limit.BYTES, SiteFile.size(listOf(over)).limit)
+        val smaller = over.copy(url = over.url.dropLast(1))
+        assertEquals(null, SiteFile.changeLimit(listOf(over), listOf(smaller)))
+        assertEquals(SiteFile.Limit.BYTES, SiteFile.changeLimit(listOf(over), listOf(over.copy(url = over.url + "x"))))
+        val bytesRecovered = import(SiteFile.export(listOf(over))) as Parsed.Ok
+        assertEquals(over.url, bytesRecovered.sites.single().url)
+        assertEquals(SiteFile.Limit.BYTES, SiteFile.size(bytesRecovered.sites).limit)
+    }
+
+    @Test fun recoveryBoundIsHardButLargerLegacyExportKeepsEveryEntry() {
+        val max = many(SiteFile.MAX_RECOVERY_SITES)
+        assertEquals(null, SiteFile.size(max).recoveryLimit)
+        assertEquals(max.size, (import(SiteFile.export(max)) as Parsed.Ok).sites.size)
+
+        val bigger = max + c
+        assertEquals(SiteFile.Limit.COUNT, SiteFile.size(bigger).recoveryLimit)
+        val exported = SiteFile.export(bigger)
+        assertEquals(bigger.size, org.json.JSONObject(exported).getJSONArray("sites").length())
+        assertEquals(Parsed.TooLarge, import(exported))
+        assertEquals(bigger, SiteFile.decode(SiteFile.encode(bigger)))
     }
 
     @Test fun leavesOutUnusableEntries() {

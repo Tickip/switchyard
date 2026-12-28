@@ -44,6 +44,12 @@ no signing key, password or token is stored in it or its history.
   The file holds names, addresses and settings (alert switches too), never
   passwords or logins. What a site may do on this phone (notifications, running in
   the background, plain `http://` on the internet) isn't in it either, so a file from somebody else can't grant that.
+  New lists are limited to 200 sites and 256 KiB of exported UTF-8 JSON. Existing larger
+  lists can still be edited without making either over-limit dimension larger, reduced,
+  or exported in full. Older exports up to 2,000 sites and 4 MiB can be recovered with
+  an explicit **Recover and replace** confirmation rather than merged into a list.
+  If an export exceeds those recovery limits, keep the full saved JSON and prepare a
+  smaller copy before importing it; the app never silently cuts the existing list short.
 - Follows the phone's light or dark mode.
 
 Everything you enter stays on the phone. By itself the app

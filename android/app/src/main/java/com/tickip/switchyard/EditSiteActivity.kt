@@ -139,7 +139,9 @@ class EditSiteActivity : Activity() {
             background = background.isChecked,
             httpAccepted = old?.httpAccepted == true,
         )
-        SiteChanges.listChanged(this, prefs, SiteList.put(sites, site))
+        val proposed = SiteList.put(sites, site)
+        SiteFile.changeLimit(sites, proposed)?.let { return say(getString(it.messageRes())) }
+        SiteChanges.listChanged(this, prefs, proposed)
         if (old == null) prefs.currentId = site.id
         // The note on this screen said it already.
         if (site.alertPrinter && !LoginStore(this).hasRemembered(url)) Alerts.loginTold(this, site)
