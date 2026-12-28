@@ -2,6 +2,7 @@ package com.tickip.switchyard
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.DialogInterface
 import android.text.format.Formatter
 
 /** The boxes a page can bring up: "Open it?" before it leads to another site ([LinkGate] decides when), whether it may show notifications, and whether it may save a file ([DownloadGate]). One at a time. */
@@ -34,7 +35,15 @@ class LinkPrompter(private val activity: Activity) {
     }
 
     /** [answer] isn't called when the box is only taken away. */
-    fun askDownload(site: Site, file: FileOffer, answer: (Boolean) -> Unit) {
+    fun askDownload(site: Site, file: FileOffer, active: () -> Boolean, answer: (Boolean) -> Unit) {
+        val consent = DownloadDialogConsent()
+        fun deliver(candidate: DialogInterface, yes: Boolean) {
+            val live = dialog
+            if (consent.take(candidate, live, active() && !activity.isFinishing && !activity.isDestroyed,
+                    live?.isShowing == true, live?.window?.decorView?.hasWindowFocus() == true, yes)) {
+                answer(yes)
+            }
+        }
         val size = if (file.size > 0) Formatter.formatShortFileSize(activity, file.size) else activity.getString(R.string.download_size_unknown)
         val text = activity.getString(R.string.download_ask_text, activity.displayLabel(site.name), activity.displayLabel(file.name), size, activity.displayAddress(file.from))
         show(
@@ -54,9 +63,9 @@ class LinkPrompter(private val activity: Activity) {
                     }
                     if (BuildConfig.STORE_BUILD) append("\n\n").append(activity.getString(R.string.download_store_warning))
                 })
-                .setPositiveButton(R.string.download_yes) { _, _ -> answer(true) }
-                .setNegativeButton(R.string.cancel) { d, _ -> d.cancel() }
-                .setOnCancelListener { answer(false) },
+                .setPositiveButton(R.string.download_yes) { owner, _ -> deliver(owner, true) }
+                .setNegativeButton(R.string.cancel) { owner, _ -> deliver(owner, false) }
+                .setOnCancelListener { owner -> deliver(owner, false) },
         )
         dialog?.holdYes()
         dialog?.getButton(AlertDialog.BUTTON_POSITIVE)?.filterTouchesWhenObscured = true
@@ -64,17 +73,20 @@ class LinkPrompter(private val activity: Activity) {
 
     private fun show(box: AlertDialog.Builder, closed: () -> Unit = {}) {
         if (dialog != null || activity.isFinishing) return closed()
-        dialog = box
-            .setOnDismissListener {
-                if (dialog === it) dialog = null
-                closed()
-            }
-            .show()
+        val next = box.create()
+        next.setOnDismissListener {
+            if (dialog === it) dialog = null
+            closed()
+        }
+        dialog = next
+        next.show()
     }
 
     fun hide() {
-        dialog?.dismiss()
+        // Revoke ownership before potentially asynchronous dismissal/cancel callbacks.
+        val old = dialog
         dialog = null
+        old?.dismiss()
     }
 }
 

@@ -288,6 +288,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        links.hide()
         completedDialogs.dismiss()
         positionDialog?.dismiss()
         shown?.revokeFullscreenAuthorization()
@@ -353,6 +354,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     override fun onPause() {
         onScreen = false
         unregisterPlatformBack()
+        links.hide()
         completedDialogs.dismiss()
         fullscreen.hide()
         browserDialog?.dismiss()
@@ -1025,7 +1027,11 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     override fun askDownload(tab: SiteTab) {
         if (!canAsk(tab)) return
         val file = tab.nextDownload() ?: return
-        links.askDownload(tab.site, file) { tab.downloadAnswered(file, it) }
+        // Consent belongs to this exact resumed tab and the native dialog's
+        // own focused window, not the obscured Activity window.
+        links.askDownload(tab.site, file, active = {
+            onScreen && !rebuildingChrome && shown === tab && tab.isCurrent() && !fullscreen.isShowing
+        }) { tab.downloadAnswered(file, it) }
     }
 
     /** The screen is free again, whatever box was in front of it: on to what else waits for an answer. */
