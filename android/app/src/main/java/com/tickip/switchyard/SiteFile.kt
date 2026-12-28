@@ -147,6 +147,12 @@ object SiteFile {
         .put("alertSite", s.alertFeed)
         .apply { s.feedUrl?.let { put("alertsAddress", it) } }
         .apply { s.loginUrl?.let { put("loginPage", it) } }
+        // Optional keys keep old/default lists exactly the same size and shape.
+        .apply {
+            if (s.display.textZoom != 0) put("textZoom", s.display.textZoom)
+            if (s.display.desktop) put("desktopView", true)
+            if (s.display.darkPages) put("darkPages", true)
+        }
 
     private fun read(o: JSONObject, id: String): Site? {
         val url = (o.opt("address") as? String)?.let { Address.normalize(it) } ?: return null
@@ -164,6 +170,11 @@ object SiteFile {
             alertPrinter = o.opt("alertPrinter") == true,
             alertFeed = o.opt("alertSite") == true && feed?.url != null,
             feedUrl = feed?.url,
+            display = SiteDisplay(
+                textZoom = SiteDisplay.readZoom(o.opt("textZoom")),
+                desktop = o.opt("desktopView") == true,
+                darkPages = o.opt("darkPages") == true,
+            ),
         )
     }
 }

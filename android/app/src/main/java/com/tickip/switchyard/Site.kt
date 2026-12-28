@@ -27,6 +27,7 @@ data class Site(
     val httpAccepted: Boolean = false,
     /** Tell this site the app name and version. Off until chosen on this phone; never exported. */
     val identifyApp: Boolean = false,
+    val display: SiteDisplay = SiteDisplay(),
 ) {
     /** Nothing is loaded from it or sent to it until the user has accepted that. */
     val needsHttpYes: Boolean get() = !httpAccepted && !Address.isHttps(url) && !PrivateHost.isIn(url)

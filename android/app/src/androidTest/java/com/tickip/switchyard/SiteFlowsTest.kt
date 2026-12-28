@@ -87,7 +87,7 @@ class SiteFlowsTest {
         FixtureServer("A", downloadName, payload, authValue).use { a ->
             FixtureServer("B", downloadName, payload, authValue).use { b ->
                 val first = Site(Prefs.newId(), "Fixture A", a.url)
-                val second = Site(Prefs.newId(), "Fixture B", b.url)
+                val second = Site(Prefs.newId(), "Fixture B", b.url, display = SiteDisplay(115, true, true))
                 val prefs = Prefs(context)
                 // Seed the list before launch; opening/switching/deleting is done through
                 // the real user interface. Fresh CI AVD has no real site data.
@@ -111,6 +111,12 @@ class SiteFlowsTest {
                     eventually("Second site loaded") { b.requests.any { it.path == "/" } }
                     val firstB = b.requests.first { it.path == "/" }
                     assertFalse("A's cookie reached B", firstB.cookie.contains("session=A"))
+                    val firstA = a.requests.first { it.path == "/" }
+                    assertTrue("Fixture did not receive a real WebView UA", firstA.userAgent.contains("Android"))
+                    assertFalse("Default site identified the app", firstA.userAgent.contains("SwitchyardApp/"))
+                    assertEquals("Desktop layout request changed more than the mobile indicator",
+                        SiteDisplay.desktopAgent(firstA.userAgent), firstB.userAgent)
+                    assertFalse("Desktop preference implicitly identified the app", firstB.userAgent.contains("SwitchyardApp/"))
 
                     pick(first)
                     text("Home A")
@@ -122,6 +128,8 @@ class SiteFlowsTest {
                     }
                     assertFalse("B's cookie reached A",
                         a.requests.filter { it.path == "/" }.drop(before).any { it.cookie.contains("session=B") })
+                    assertTrue("Desktop preference leaked into A",
+                        a.requests.filter { it.path == "/" }.drop(before).all { it.userAgent == firstA.userAgent })
                     text("Home A")
 
                     // A same-site share must leave the pending HTTP login behind, not let its
@@ -199,7 +207,7 @@ class SiteFlowsTest {
         }
     }
 
-    private data class Request(val path: String, val cookie: String, val authorization: String)
+    private data class Request(val path: String, val cookie: String, val authorization: String, val userAgent: String)
 
     private class FixtureServer(
         private val site: String,
@@ -232,7 +240,7 @@ class SiteFlowsTest {
                 val header = reader.readLine()?.takeIf { it.isNotEmpty() } ?: break
                 headers[header.substringBefore(':').lowercase()] = header.substringAfter(':').trim()
             }
-            val request = Request(path, headers["cookie"].orEmpty(), headers["authorization"].orEmpty())
+            val request = Request(path, headers["cookie"].orEmpty(), headers["authorization"].orEmpty(), headers["user-agent"].orEmpty())
             requests += request
             val extra = mutableListOf<String>()
             var status = "200 OK"

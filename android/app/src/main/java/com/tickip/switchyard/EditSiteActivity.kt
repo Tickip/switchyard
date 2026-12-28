@@ -7,12 +7,15 @@ import android.os.Bundle
 import android.provider.Settings
 import android.text.format.DateUtils
 import android.view.View
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.RadioGroup
 import android.widget.Switch
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import androidx.webkit.WebViewFeature
 
 /** Adds a site, or changes one when given its id. */
 class EditSiteActivity : Activity() {
@@ -43,12 +46,22 @@ class EditSiteActivity : Activity() {
             // but it is not saved or opened until the user saves this form.
             SharedLink.url(intent.getStringExtra(SharedOpen.EXTRA_NEW_URL))?.let { address.setText(it) }
         }
+        textZoom.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item,
+            SiteDisplay.TEXT_ZOOMS.map { zoom ->
+                if (zoom == 0) getString(R.string.site_text_default) else getString(R.string.site_text_percent, zoom)
+            }).apply { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        val supported = WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)
+        darkPages.isEnabled = supported
+        if (!supported) findViewById<TextView>(R.id.dark_pages_hint).setText(R.string.dark_pages_unsupported)
         if (savedInstanceState == null && site != null) {
             name.setText(site.name)
             address.setText(site.url)
             login.setText(site.loginUrl ?: "")
             pull.isChecked = site.pullToRefresh
             identifyApp.isChecked = site.identifyApp
+            textZoom.setSelection(SiteDisplay.TEXT_ZOOMS.indexOf(site.display.textZoom).coerceAtLeast(0))
+            desktopView.isChecked = site.display.desktop
+            darkPages.isChecked = site.display.darkPages
             alertDown.isChecked = site.alertDown
             alertPrinter.isChecked = site.alertPrinter
             alertFeed.isChecked = site.alertFeed
@@ -89,6 +102,9 @@ class EditSiteActivity : Activity() {
     private val login by lazy { findViewById<EditText>(R.id.login_page) }
     private val pull by lazy { findViewById<Switch>(R.id.pull) }
     private val identifyApp by lazy { findViewById<Switch>(R.id.identify_app) }
+    private val textZoom by lazy { findViewById<Spinner>(R.id.site_text_zoom) }
+    private val desktopView by lazy { findViewById<Switch>(R.id.desktop_view) }
+    private val darkPages by lazy { findViewById<Switch>(R.id.dark_pages) }
     private val alertDown by lazy { findViewById<Switch>(R.id.alert_down) }
     private val alertPrinter by lazy { findViewById<Switch>(R.id.alert_printer) }
 
@@ -153,6 +169,11 @@ class EditSiteActivity : Activity() {
             background = background.isChecked,
             httpAccepted = old?.httpAccepted == true,
             identifyApp = identifyApp.isChecked && (old == null || Address.sameOrigin(old.url, url)),
+            display = SiteDisplay(
+                textZoom = SiteDisplay.TEXT_ZOOMS.getOrElse(textZoom.selectedItemPosition) { 0 },
+                desktop = desktopView.isChecked,
+                darkPages = darkPages.isChecked,
+            ),
         )
         val proposed = SiteList.put(sites, site)
         SiteFile.changeLimit(sites, proposed)?.let { return say(getString(it.messageRes())) }

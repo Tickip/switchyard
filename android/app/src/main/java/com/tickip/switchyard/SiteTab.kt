@@ -28,6 +28,8 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewFeature
 import org.json.JSONException
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -81,15 +83,18 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
 
     var site: Site = site
         set(value) {
-            val identityChanged = field.identifyApp != value.identifyApp
+            val identityChanged = field.identifyApp != value.identifyApp || field.display.desktop != value.display.desktop
+            val displayChanged = field.display != value.display
             field = value
             notes.update(value)
+            if (displayChanged) setDisplay(web)
             if (identityChanged) setIdentity(web)
         }
 
     /** With the site's own storage from the very first moment. */
     val web = SiteWebView(activity).also { Profiles.attach(it, site) }
     private val cookies = Profiles.cookies(site)
+    private val defaultTextZoom = web.settings.textZoom
 
     var problem: Problem? = null
         private set
@@ -326,7 +331,20 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     fun noteSwiped(key: String) { if (isCurrent()) notes.closed(key) }
 
     private fun setIdentity(view: WebView) {
-        view.settings.userAgentString = SiteIdentity.web(WebSettings.getDefaultUserAgent(activity), BuildConfig.VERSION_NAME, site.identifyApp)
+        val defaultAgent = WebSettings.getDefaultUserAgent(activity)
+        val agent = SiteIdentity.web(defaultAgent, BuildConfig.VERSION_NAME, site.identifyApp, site.display.desktop)
+        // A redundant UA assignment can trigger another load; avoid it.
+        if (view.settings.userAgentString != (agent ?: defaultAgent)) {
+            view.settings.userAgentString = agent
+        }
+    }
+
+    private fun setDisplay(view: WebView) {
+        val settings = view.settings
+        settings.textZoom = site.display.textZoom.takeIf { it != 0 } ?: defaultTextZoom
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+            WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, site.display.darkPages)
+        }
     }
 
     // ── WebView ──────────────────────────────────────────────────────
@@ -350,7 +368,8 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
             allowContentAccess = true
             setGeolocationEnabled(false)
         }
-        // Keep the engine's normal browser identity unless the user opts in.
+        // Presentation and the separate optional app identity are set before loading.
+        setDisplay(web)
         setIdentity(web)
         // The app's background until the page paints, so dark mode has no white flash.
         web.setBackgroundColor(activity.getColor(R.color.bg))

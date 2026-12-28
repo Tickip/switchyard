@@ -103,7 +103,14 @@ no signing key, password or token is stored in it or its history.
   no automatic report is sent by Switchyard. Native crashes, WebView renderer
   terminations, and forced process stops may not produce a report. Android's
   own normal crash handling is unchanged.
-- Follows the phone's light or dark mode.
+- **Per-site display.** In Edit site, choose a page text size, request a
+  desktop-style layout (the real Android WebView identity with its mobile
+  indicator removed, not another browser), or allow WebView to darken pages
+  without their own dark theme when the phone uses dark mode. Some sites
+  ignore the layout request; extra darkening requires a supported WebView.
+  These optional preferences are included in the private list backup, not the
+  sanitized sharing copy. Default settings leave the existing page behavior
+  alone; the app continues to follow the phone's light or dark mode.
 
 Switchyard keeps your site list and saved logins on the phone; it does not run
 an analytics service or upload that list. Network requests come from:
@@ -136,7 +143,8 @@ only when you allow it for that site.
 
 - **Browser identity.** Sites use Android System WebView's normal user-agent by
   default, including sites already in your list: Switchyard does not add its
-  own name or version. Sites can still learn what browser engine and Android
+  own name or version. The optional desktop-view setting changes only the
+  layout request, not app identification. Sites can still learn what browser engine and Android
   platform you use, as well as your IP address and other ordinary web signals.
   If a site needs the app's name, choose **Tell the site it is Switchyard** in
   **Edit site**: the WebView adds `SwitchyardApp/<version>`, and the app's

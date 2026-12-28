@@ -202,6 +202,10 @@ class SiteFileTest {
         assertEquals(SiteFile.MAX_BYTES, SiteFile.size(listOf(full), text).bytes)
         assertEquals(null, SiteFile.changeLimit(emptyList(), listOf(full)))
         assertTrue(import(text) is Parsed.Ok)
+        // Optional display settings still count toward the exact export bound.
+        val customized = full.copy(display = SiteDisplay(150, true, true))
+        assertEquals(SiteFile.Limit.BYTES, SiteFile.changeLimit(listOf(full), listOf(customized)))
+        assertEquals(null, SiteFile.changeLimit(listOf(customized), listOf(full)))
 
         val over = full.copy(url = full.url + "x")
         assertEquals(SiteFile.MAX_BYTES + 1, SiteFile.size(listOf(over)).bytes)

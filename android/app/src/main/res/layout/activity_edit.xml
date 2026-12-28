@@ -78,6 +78,52 @@
             style="@style/Hint"
             android:text="@string/pull_intro" />
 
+        <TextView
+            style="@style/Label"
+            android:labelFor="@id/site_text_zoom"
+            android:text="@string/site_text_label" />
+
+        <Spinner
+            android:id="@+id/site_text_zoom"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp" />
+
+        <TextView
+            style="@style/Hint"
+            android:text="@string/site_text_hint" />
+
+        <Switch
+            android:id="@+id/desktop_view"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:minHeight="48dp"
+            android:text="@string/desktop_view_label"
+            android:textColor="@color/text"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            style="@style/Hint"
+            android:text="@string/desktop_view_hint" />
+
+        <Switch
+            android:id="@+id/dark_pages"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:minHeight="48dp"
+            android:text="@string/dark_pages_label"
+            android:textColor="@color/text"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/dark_pages_hint"
+            style="@style/Hint"
+            android:text="@string/dark_pages_hint" />
+
         <Switch
             android:id="@+id/identify_app"
             android:layout_width="match_parent"
