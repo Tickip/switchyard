@@ -22,11 +22,11 @@ class DownloadCancellationTest {
         assertFalse(gate.promote { fail("Cancelled pending output was published") })
     }
 
-    @Test fun publicationAndCancelHaveOneOrderedBoundary() {
+    @Test fun cancellationReturnsWhileProviderPromotionIsStalled() {
         val gate = DownloadCancellation()
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
-        val attemptedCancel = CountDownLatch(1)
+        val cancelReturned = CountDownLatch(1)
         val published = AtomicBoolean(false)
         val promoted = AtomicBoolean(false)
         val worker = thread {
@@ -38,18 +38,28 @@ class DownloadCancellationTest {
         }
         assertTrue(entered.await(5, TimeUnit.SECONDS))
         val cancel = thread {
-            attemptedCancel.countDown()
             gate.cancel()
+            cancelReturned.countDown()
         }
-        assertTrue(attemptedCancel.await(5, TimeUnit.SECONDS))
-        release.countDown()
-        worker.join(5_000)
-        cancel.join(5_000)
+        try {
+            assertTrue("Cancel waited on the provider", cancelReturned.await(2, TimeUnit.SECONDS))
+            assertTrue(gate.cancelled)
+            assertFalse("Provider is still stalled", published.get())
+            try {
+                gate.checkpoint()
+                fail("Cancellation did not suppress sharing")
+            } catch (_: DownloadCancelled) { }
+        } finally {
+            release.countDown()
+            worker.join(5_000)
+            cancel.join(5_000)
+        }
         assertFalse(worker.isAlive)
         assertFalse(cancel.isAlive)
         assertTrue(published.get())
         assertTrue(promoted.get())
         assertTrue(gate.cancelled) // completed output is not share permission
+        assertFalse(gate.promote { fail("Promotion is single use") })
         try {
             gate.checkpoint()
             fail("Late cancellation did not suppress sharing")

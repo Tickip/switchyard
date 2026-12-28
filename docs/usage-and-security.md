@@ -59,8 +59,9 @@
   grants the chosen app read access only to that completed copy. If the page,
   site or foreground visit changes before the download completes, the picture
   stays in Downloads and no share chooser opens. Cancelling before final
-  storage promotion discards the pending copy; a provider commit already in
-  progress can finish, but cancellation still prevents sharing. A network
+  storage promotion is claimed discards the pending copy; an already claimed
+  provider commit can finish, but cancellation returns immediately and still
+  prevents sharing. A network
   request already starting or in flight may return; cancellation is checked
   again before each later redirect or authentication request. Linked-image hit results,
   extensionless and cross-origin images, inline data/blob images and SVG are

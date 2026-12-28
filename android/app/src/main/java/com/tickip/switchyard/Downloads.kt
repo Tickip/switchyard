@@ -309,9 +309,10 @@ object Downloads {
             }
             job.ensureActive()
             if (total > 0 && done != total) throw Failure(R.string.download_failed)
-            // Serialize the final visibility change with cancellation. A pending
-            // row is deleted on cancellation before the promotion; one already
-            // committed is a completed output, never a share authorization.
+            // Claim final visibility atomically against cancellation. A pending
+            // row is deleted on cancellation before the claim; an already
+            // claimed provider call can complete, never granting share permission.
+            // The cancellation button does not wait on the provider.
             if (!job.cancellation.promote {
                     if (resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null) != 1)
                         throw Failure(R.string.download_storage)
