@@ -1056,8 +1056,10 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         }
     }
 
-    override fun download(tab: SiteTab, url: String, name: String, userAgent: String?, mimeType: String?) =
-        if (tab.isCurrent()) Downloads.start(this, tab.site, url, name, userAgent, mimeType) else Unit
+    override fun download(tab: SiteTab, proof: ObservedHttpGet, name: String, userAgent: String?, mimeType: String?) {
+        if (tab.takeDownloadGet(proof)) Downloads.start(this, tab.site, proof.url, name, userAgent, mimeType)
+        else pageExportFailed(tab, R.string.download_method_unknown)
+    }
 
     override fun saveDataUrl(dataUrl: String, name: String) = Downloads.saveDataUrl(this, dataUrl, name)
 

@@ -423,6 +423,19 @@ class SiteFlowsTest {
                         a.requests.any { it.path == "/file" && it.cookie.contains("session=A") })
                     assertFalse("Download used another site's cookie",
                         a.requests.any { it.path == "/file" && it.cookie.contains("session=B") })
+                    assertTrue("Normal HTTP attachment is a GET", a.requests.any {
+                        it.path == "/file" && it.method == "GET"
+                    })
+
+                    // A form attachment cannot be repeated as a blind GET.
+                    text("Form export fixture").click()
+                    eventually("Synthetic form POST did not arrive") {
+                        a.requests.any { it.path == "/form-export" && it.method == "POST" && it.fixtureBody }
+                    }
+                    text(label(R.string.download_method_unknown))
+                    assertFalse("Form response was speculatively fetched as GET",
+                        a.requests.any { it.path == "/form-export" && it.method == "GET" })
+                    assertNull(findDownload(downloadName + ".post.txt"))
 
                     res("switch_button").click()
                     find(By.desc(context.getString(R.string.more_for, second.name))).click()
@@ -436,6 +449,7 @@ class SiteFlowsTest {
                     assertNull(device.findObject(row(second, true)))
                 } finally {
                     downloadUri?.let { context.contentResolver.delete(it, null, null) }
+                    findDownload(downloadName + ".post.txt")?.let { context.contentResolver.delete(it, null, null) }
                 }
             }
         }
@@ -450,7 +464,8 @@ class SiteFlowsTest {
         }
     }
 
-    private data class Request(val path: String, val cookie: String, val authorization: String, val userAgent: String)
+    private data class Request(val path: String, val cookie: String, val authorization: String, val userAgent: String,
+                               val method: String, val fixtureBody: Boolean)
 
     private class FixtureServer(
         private val site: String,
@@ -477,13 +492,27 @@ class SiteFlowsTest {
             socket.soTimeout = 5_000
             val reader = socket.getInputStream().bufferedReader(Charsets.US_ASCII)
             val line = reader.readLine() ?: return
+            val method = line.substringBefore(' ')
             val path = line.split(' ').getOrNull(1) ?: return
             val headers = mutableMapOf<String, String>()
             while (true) {
                 val header = reader.readLine()?.takeIf { it.isNotEmpty() } ?: break
                 headers[header.substringBefore(':').lowercase()] = header.substringAfter(':').trim()
             }
-            val request = Request(path, headers["cookie"].orEmpty(), headers["authorization"].orEmpty(), headers["user-agent"].orEmpty())
+            var fixtureBody = false
+            if (method == "POST") {
+                val length = headers["content-length"]?.toIntOrNull()?.takeIf { it in 0..128 } ?: return
+                val chars = CharArray(length)
+                var pos = 0
+                while (pos < chars.size) {
+                    val got = reader.read(chars, pos, chars.size - pos)
+                    if (got <= 0) return
+                    pos += got
+                }
+                fixtureBody = String(chars) == "fixture=demo"
+            }
+            val request = Request(path, headers["cookie"].orEmpty(), headers["authorization"].orEmpty(),
+                headers["user-agent"].orEmpty(), method, fixtureBody)
             requests += request
             val extra = mutableListOf<String>()
             var status = "200 OK"
@@ -495,7 +524,10 @@ class SiteFlowsTest {
                 }
                 "/shared" -> page("Shared page $site", "<a href='/auth'>Open login fixture</a>")
                 "/auth" -> if (request.authorization == authValue) {
-                    page("Authenticated $site", "<a href='/file'>Download fixture</a>")
+                    page("Authenticated $site", """<a href='/file'>Download fixture</a>
+                        <form method='post' action='/form-export'>
+                        <input type='hidden' name='fixture' value='demo'>
+                        <button type='submit'>Form export fixture</button></form>""")
                 } else {
                     status = "401 Unauthorized"
                     extra += "WWW-Authenticate: Basic realm=\"Switchyard fixture $site\""
@@ -505,6 +537,11 @@ class SiteFlowsTest {
                     type = "application/octet-stream"
                     extra += "Content-Disposition: attachment; filename=\"$filename\""
                     payload
+                }
+                "/form-export" -> {
+                    type = "application/octet-stream"
+                    extra += "Content-Disposition: attachment; filename=\"$filename.post.txt\""
+                    if (method == "POST" && request.fixtureBody) "synthetic POST result" else "unexpected speculative GET"
                 }
                 else -> { status = "404 Not Found"; "" }
             }.toByteArray(Charsets.UTF_8)

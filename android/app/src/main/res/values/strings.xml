@@ -409,6 +409,7 @@
     <string name="download_blob_changed">The file was not saved: its original page is no longer available. Export it again, or open the saved site in a browser.</string>
     <string name="download_blob_busy">Another page-generated export is still waiting. Finish or cancel it, then export again, or use a browser.</string>
     <string name="download_blob_big">The file wasn\'t saved: files made inside a page can be 20 MiB at most. Use a browser for this one.</string>
+    <string name="download_method_unknown">The file was not saved: WebView did not identify a safe repeatable GET request. Forms and ambiguous redirects cannot be repeated by Switchyard. Try the saved site in a browser.</string>
     <string name="download_unknown">The file wasn\'t saved: Switchyard can\'t download from that kind of address.</string>
 
     <!-- Settings -->

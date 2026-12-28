@@ -314,7 +314,13 @@ only when you allow it for that site.
 - **Downloads** use only the cookies and login of the site they started from,
   and stop when they are sent on to another site in your list, or from a public
   site into your home network. For a login they use the Digest method when the site
-  offers it.
+  offers it. WebView does not identify the request method/body in its download
+  callback. Switchyard repeats an HTTP request only when an exact allowed
+  main-frame GET was also observed in the current navigation attempt. Missing,
+  duplicated, changed, expired or ambiguous observations are refused; form POST
+  bodies and unobserved redirect targets are never guessed or reconstructed.
+  In those cases, use the explicitly confirmed saved-site browser action.
+  Verification is conservative and some ordinary links may require a browser.
 - **Downloads a site starts by itself** ask first, with the file's name, its size when
   known, and the address it comes from. A tap on the page is good for one download in
   the next 10 seconds; any other asks, and so does one from a site that isn't on screen,

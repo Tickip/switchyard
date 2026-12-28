@@ -79,7 +79,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         fun chooseFiles(tab: SiteTab, callback: ValueCallback<Array<Uri>>, multiple: Boolean): Boolean
         /** Asks about the next of [SiteTab.downloads], now or once this site is on screen; [SiteTab.downloadAnswered] follows. */
         fun askDownload(tab: SiteTab)
-        fun download(tab: SiteTab, url: String, name: String, userAgent: String?, mimeType: String?)
+        fun download(tab: SiteTab, proof: ObservedHttpGet, name: String, userAgent: String?, mimeType: String?)
         fun contextMenu(tab: SiteTab, target: ContextTarget): Boolean
         fun downloadPicture(tab: SiteTab, picture: ContextTarget.Picture, stamp: ContextStamp, share: Boolean)
         fun saveDataUrl(dataUrl: String, name: String)
@@ -153,6 +153,19 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     private var popup: WebView? = null
     @Volatile private var closed = false
     private val freshNavigation = DeferredNavigation()
+    private val downloadMethods = DownloadMethodEvidence(SystemClock::elapsedRealtime)
+
+    internal fun takeDownloadGet(proof: ObservedHttpGet): Boolean = isCurrent() && downloadMethods.take(proof)
+
+    private fun expectDownloadRequest(url: String, method: String) {
+        downloadMethods.expect(url, method)
+        web.postDelayed(downloadMethods::expire, DownloadMethodEvidence.TTL_MS)
+    }
+
+    private fun requestGet(url: String) {
+        expectDownloadRequest(url, "GET")
+        web.loadUrl(url)
+    }
     private val contextEpoch = ContextEpoch()
 
     fun contextStamp(): ContextStamp? {
@@ -209,7 +222,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         // Going to another "#" part of the page on screen loads nothing, so nothing would end the progress bar.
         startAfresh(loads = !('#' in url && Address.samePage(url, web.url)), byPage)
         requested = url
-        web.loadUrl(url)
+        requestGet(url)
     }
 
     /** Shows [url] as it is now, also when this page is open already, or open at another "#" part. */
@@ -217,11 +230,11 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         if (held(url) || blockedSignIn(url)) return
         startAfresh(loads = true)
         requested = url
-        if (web.url == null) return web.loadUrl(url)
+        if (web.url == null) return requestGet(url)
         val ticket = freshNavigation.begin()
         fun load() {
             if (!freshNavigation.take(ticket) || !isCurrent() || problem != null) return
-            web.loadUrl(url)
+            requestGet(url)
         }
         // Only the browser knows whether two addresses are the same page, and loading one that
         // differs after the "#" would only scroll. Restrict its work to the document/address
@@ -239,11 +252,12 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         startAfresh(loads = true)
         // reload() rather than loadUrl for the same page: an address with a "#" would only scroll.
         if (Address.samePage(again, web.url)) web.reload()
-        else web.loadUrl(Address.withFragment(again, requested, prefs.lastPage(site), site.url))
+        else requestGet(Address.withFragment(again, requested, prefs.lastPage(site), site.url))
     }
 
     fun goBack(): Boolean {
         freshNavigation.cancel()
+        downloadMethods.invalidate()
         if (!web.canGoBack()) return false
         startAfresh()
         web.goBack()
@@ -299,6 +313,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         contextEpoch.invalidate()
         closed = true
         freshNavigation.cancel()
+        downloadMethods.invalidate()
         invalidatePageExport()
         fullscreenActivation.clear()
         flush()
@@ -315,6 +330,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     private fun startAfresh(loads: Boolean = false, byPage: Boolean = false) {
         contextEpoch.invalidate()
         freshNavigation.cancel()
+        downloadMethods.invalidate()
         invalidatePageExport()
         fullscreenActivation.clear()
         if (loads) {
@@ -338,6 +354,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     private fun fail(what: Problem) {
         contextEpoch.invalidate()
         freshNavigation.cancel()
+        downloadMethods.invalidate()
         invalidatePageExport()
         downloads.onNewPage()
         fullscreenActivation.clear()
@@ -528,6 +545,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
             val url = uri.toString()
             // Frames inside the page load what they like, but don't open apps.
             if (!request.isForMainFrame) return Address.parse(url) == null && uri.scheme !in setOf("about", "data", "blob")
+            downloadMethods.invalidate()
             contextEpoch.invalidate()
             invalidatePageExport()
             fullscreenActivation.clear()
@@ -542,6 +560,9 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
                 }
             }
             if (handledElsewhere(uri)) return true
+            // WebView intercepts only the initial request on redirects; do not
+            // invent evidence for a final URL or a form response.
+            if (!request.isRedirect) expectDownloadRequest(url, request.method)
             asking(url)
             return false
         }
@@ -549,13 +570,18 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         /** Not on the main thread. Keeps other sites and the phone's files out of reach, and notes which ports are in use. */
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             val url = request.url.toString()
-            blocked(request)?.let { return it }
+            blocked(request)?.let {
+                if (request.isForMainFrame) downloadMethods.invalidate()
+                return it
+            }
             // shouldOverrideUrlLoading isn't invoked for every navigation (e.g. POST).
             if (request.isForMainFrame && BrowserOpening.googleSignIn(url)) {
+                downloadMethods.invalidate()
                 activity.runOnUiThread { if (!closed) blockedSignIn(url) }
                 return Profiles.blockedResponse()
             }
             ports.onRequest(url, newPage = request.isForMainFrame)
+            if (request.isForMainFrame) downloadMethods.observe(url, request.method)
             if (request.isForMainFrame) activity.runOnUiThread {
                 if (!closed) {
                     contextEpoch.invalidate()
@@ -567,6 +593,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         }
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+            downloadMethods.pageStarted(url)
             contextEpoch.invalidate()
             invalidatePageExport()
             fullscreenActivation.clear()
@@ -582,6 +609,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
+            downloadMethods.pageFinished(url)
             settled(url)
             if (Address.samePage(url, web.url)) pageFinished = true
             loading = -1
@@ -589,6 +617,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+            downloadMethods.invalidate()
             // Even A -> B -> A SPA/history transitions invalidate the old menu,
             // picture share, and generated export consent.
             contextEpoch.invalidate()
@@ -798,8 +827,27 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
                 dataOffer(url, source, name, kind, own)
             }
             at != null -> {
+                val proof = if (source === web) downloadMethods.claim(url) else null
+                if (proof == null) {
+                    downloads.onNewPage()
+                    host.pageExportFailed(this, R.string.download_method_unknown)
+                    return
+                }
                 val name = Downloads.nameFor(url, disposition, type)
-                FileOffer(name, type, size, at.base, start = { host.download(this, url, name, userAgent, type) })
+                val revision = site
+                var reported = false
+                fun current(): Boolean {
+                    val valid = isCurrent() && SiteStorage.sameRevision(prefs.site(revision.id), revision) &&
+                        downloadMethods.current(proof)
+                    if (!valid && !reported && isCurrent()) {
+                        reported = true
+                        host.pageExportFailed(this, R.string.download_method_unknown)
+                    }
+                    return valid
+                }
+                FileOffer(name, type, size, at.base, start = {
+                    if (current()) host.download(this, proof, name, userAgent, type)
+                }, current = ::current)
             }
             else -> return host.downloadFailed(R.string.download_unknown)
         }
