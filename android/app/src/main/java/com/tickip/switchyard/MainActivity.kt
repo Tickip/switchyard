@@ -273,8 +273,12 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         if (approved != null) {
             val site = approved.site
             if (site != null && approved.stillMatches(sites)) {
-                prefs.currentId = site.id
-                wanted = site.id to approved.url
+                // A share is an explicit new navigation, not a request to refresh an
+                // existing page. Do not queue JavaScript that could load it after a later action.
+                wanted = null
+                open(site, approved.url)
+                settle()
+                return
             } else Toast.makeText(this, R.string.share_list_changed, Toast.LENGTH_LONG).show()
         }
         val target = sites.firstOrNull { it.id == prefs.currentId } ?: sites.firstOrNull()
@@ -321,11 +325,15 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         val isNew = site.id !in tabs
         val tab = tabFor(site)
         val before = shown
-        if (before !== tab || url != null || fresh || empty) pageTools.dismiss()
+        if (before !== tab || url != null || fresh || empty) {
+            pageTools.dismiss()
+            // The visible login belongs to the page being left. On same-tab navigation
+            // load() clears that page's queued requests, so dismiss its dialog first.
+            prompter.hide()
+        }
         shown = tab
         prefs.currentId = site.id
         if (before !== tab) {
-            prompter.hide()
             links.hide()
             before?.web?.visibility = View.GONE
             tab.web.visibility = View.VISIBLE

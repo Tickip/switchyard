@@ -99,7 +99,8 @@ an analytics service or upload that list. Network requests come from:
 - **Updates:** the app asks GitHub for release version information by default,
   when opened or brought to the foreground. You can turn this off in
   Settings; checking and downloading an update manually still contacts GitHub
-  and its release-asset servers. See [Updates](#updates).
+  and any HTTPS destinations to which it redirects (normally release-asset
+  servers). See [Updates](#updates).
 - **Alerts:** if enabled for a site, the app contacts it in the background.
   If the monitored sites are silent, it may also try other saved sites to
   tell whether the phone is away from home. See [Alerts](#alerts).

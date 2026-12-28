@@ -52,6 +52,18 @@ class SiteFlowsTest {
         find(row(site, Prefs(context).currentId == site.id)).click()
     }
 
+    private fun confirmShare(url: String, beforeConfirm: () -> Unit = {}) {
+        context.startActivity(Intent(context, ShareLinkActivity::class.java)
+            .setAction(Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        text(label(R.string.share_open_title))
+        beforeConfirm()
+        eventually("Share approval button did not become enabled") {
+            device.findObject(By.res("android", "button1"))?.isEnabled == true
+        }
+        find(By.res("android", "button1")).click()
+    }
+
     private fun eventually(message: String, check: () -> Boolean) {
         val deadline = SystemClock.elapsedRealtime() + timeout
         while (SystemClock.elapsedRealtime() < deadline) {
@@ -108,6 +120,27 @@ class SiteFlowsTest {
                     assertFalse("B's cookie reached A",
                         a.requests.filter { it.path == "/" }.drop(before).any { it.cookie.contains("session=B") })
                     text("Home A")
+
+                    // A same-site share must leave the pending HTTP login behind, not let its
+                    // old dialog survive and accept credentials for the wrong page.
+                    text("Open login fixture").click()
+                    res("user")
+                    confirmShare(a.url + "shared") {
+                        assertFalse("Shared page loaded before confirmation", a.requests.any { it.path == "/shared" })
+                    }
+                    text("Shared page A")
+                    assertNull("Old login dialog survived navigation", device.findObject(By.res(pkg, "user")))
+                    assertFalse("Unanswered old login was sent", a.requests.any {
+                        it.path == "/auth" && it.authorization.isNotEmpty()
+                    })
+
+                    // A later confirmed share should remain the current page even after the
+                    // old loadFresh asynchronous fallback would have fired.
+                    confirmShare(a.url)
+                    text("Home A")
+                    SystemClock.sleep(1_700)
+                    text("Home A")
+                    assertTrue("Confirmed shared page was not requested", a.requests.any { it.path == "/shared" })
 
                     text("Open login fixture").click()
                     res("user").text = "fixture"
@@ -206,6 +239,7 @@ class SiteFlowsTest {
                     extra += "Set-Cookie: session=$site; Path=/"
                     page("Home $site", "<a href='/auth'>Open login fixture</a>")
                 }
+                "/shared" -> page("Shared page $site", "<a href='/auth'>Open login fixture</a>")
                 "/auth" -> if (request.authorization == authValue) {
                     page("Authenticated $site", "<a href='/file'>Download fixture</a>")
                 } else {
