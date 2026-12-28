@@ -53,6 +53,48 @@ class PageExportTest {
         assertFalse(PageExport.lengthAllowed(PageExport.MAX_ENCODED + 1))
     }
 
+    @Test fun sameAddressAfterHistoryRoundTripCannotReviveConsent() {
+        val address = "http://localhost/fixture"
+        val read = BlobRead(7, address, 100)
+        assertTrue(read.approve())
+        assertFalse(read.live(8, "http://localhost/other", 101))
+        assertFalse(read.live(9, address, 102))
+        assertTrue(read.finish())
+        assertFalse(read.live(7, address, 103))
+    }
+
+    @Test fun percentDecodedBytesAreNotReinterpretedAsText() {
+        val binary = byteArrayOf(0xff.toByte(), 0)
+        assertArrayEquals(binary, PageExport.decodeData("data:application/octet-stream,%FF%00"))
+        assertArrayEquals(binary, PageExport.decodeData("data:application/octet-stream;base64,%2FwA%3D"))
+        assertArrayEquals(byteArrayOf(43, 43), PageExport.decodeData("data:,+%2B"))
+        assertArrayEquals(byteArrayOf(), PageExport.decodeData("data:;base64,"))
+        assertArrayEquals(byteArrayOf(65, 66, 67), PageExport.decodeData("data:;base64,QUJD"))
+    }
+
+    @Test fun rejectsMalformedOrOversizedDataBeforeAllocation() {
+        for (invalid in listOf("data:,%", "data:,%GG", "data:,%1", "data:,é",
+            "data:;base64,AA=A", "data:;base64,A===",
+            "data:;base64,AB==", "data:;base64,AAA", "data:;base64,AA%ZZ",
+            "data:;base64,AA==%20", "data:text/plain")) {
+            assertNull(invalid, PageExport.decodeData(invalid))
+        }
+        assertTrue(PageExport.validData("data:,%FF", 1))
+        assertFalse(PageExport.validData("data:,%FF%00", 1))
+        assertFalse(PageExport.validData("data:;base64,/wA=", 1))
+    }
+
+    @Test fun expiredOfferCannotPromptOrCancelANewerOffer() {
+        val gate = DownloadGate<String>()
+        assertEquals(DownloadGate.Decision.ASK, gate.decide("expired", false, false, 0))
+        assertTrue(gate.discard("expired"))
+        assertNull(gate.next())
+        assertEquals(DownloadGate.Decision.ASK, gate.decide("new", false, false, 1))
+        assertEquals(emptyList<String>(), gate.answer("expired", true))
+        assertEquals(emptyList<String>(), gate.answer("expired", false))
+        assertEquals("new", gate.next())
+    }
+
     @Test fun encodedLengthAtBoundaryStillChecksDecodedSize() {
         assertEquals(PageExport.MAX_BYTES.toLong(), PageExport.decodedSize(PageExport.MAX_BASE64, 1))
         assertNull(PageExport.decodedSize(PageExport.MAX_BASE64, 0))

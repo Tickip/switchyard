@@ -28,6 +28,94 @@ internal object PageExport {
         return size.takeIf { it in 0..MAX_BYTES.toLong() }
     }
 
+    private fun base64Value(c: Int): Int = when (c) {
+        in 65..90 -> c - 65
+        in 97..122 -> c - 97 + 26
+        in 48..57 -> c - 48 + 52
+        43 -> 62
+        47 -> 63
+        else -> -1
+    }
+
+    private fun hex(c: Char): Int? = when (c) {
+        in '0'..'9' -> c - '0'
+        in 'a'..'f' -> c - 'a' + 10
+        in 'A'..'F' -> c - 'A' + 10
+        else -> null
+    }
+
+    /** Percent escapes are bytes, not text. Literal plus stays plus; non-ASCII must be escaped. */
+    private inline fun visit(data: String, from: Int, receive: (Int) -> Boolean): Boolean {
+        var i = from
+        while (i < data.length) {
+            val c = data[i++]
+            val byte = if (c == '%') {
+                if (i + 1 >= data.length) return false
+                val hi = hex(data[i++]) ?: return false
+                val lo = hex(data[i++]) ?: return false
+                hi * 16 + lo
+            } else {
+                if (c.code !in 32..126) return false
+                c.code
+            }
+            if (!receive(byte)) return false
+        }
+        return true
+    }
+
+    private data class Payload(val offset: Int, val base64: Boolean, val size: Int)
+
+    /** Validate every byte and the exact decoded size before allocating any output. */
+    private fun payload(data: String, maxBytes: Int = MAX_BYTES): Payload? {
+        if (!data.startsWith("data:") || data.length > MAX_ENCODED) return null
+        val comma = data.indexOf(',')
+        if (comma !in 5 until HEADER_MAX || data.substring(0, comma).any { it.code !in 32..126 }) return null
+        val base64 = data.substring(0, comma).endsWith(";base64", ignoreCase = true)
+        var count = 0
+        var padding = 0
+        var last = 0
+        val valid = visit(data, comma + 1) { byte ->
+            count++
+            if (!base64) count <= maxBytes
+            else if (byte == 61) {
+                padding++
+                padding <= 2 && count <= MAX_BASE64
+            } else {
+                last = base64Value(byte)
+                last >= 0 && padding == 0 && count <= MAX_BASE64
+            }
+        }
+        if (!valid) return null
+        if (base64 && (padding == 1 && (last and 3) != 0 || padding == 2 && (last and 15) != 0)) return null
+        val size = if (base64) decodedSize(count, padding)?.toInt() ?: return null else count
+        return if (size <= maxBytes) Payload(comma + 1, base64, size) else null
+    }
+
+    fun validData(data: String, maxBytes: Int = MAX_BYTES): Boolean = payload(data, maxBytes.coerceIn(0, MAX_BYTES)) != null
+
+    fun decodeData(data: String): ByteArray? {
+        val spec = payload(data) ?: return null
+        val out = ByteArray(spec.size)
+        var pos = 0
+        var bits = 0
+        var acc = 0
+        val ok = visit(data, spec.offset) { byte ->
+            if (!spec.base64) out[pos++] = byte.toByte()
+            else if (byte != 61) {
+                acc = (acc shl 6) or base64Value(byte)
+                bits += 6
+                if (bits >= 8) {
+                    bits -= 8
+                    if (pos >= out.size) return@visit false
+                    out[pos++] = (acc shr bits).toByte()
+                    acc = acc and ((1 shl bits) - 1)
+                }
+            }
+            true
+        }
+        return out.takeIf { ok && pos == out.size }
+    }
+
     /** FileReader produces a base64 data address, even for an empty file. */
     fun blobType(data: String): String? {
         val comma = data.indexOf(',')
@@ -42,7 +130,7 @@ internal object PageExport {
             val c = data[i]
             if (c !in 'A'..'Z' && c !in 'a'..'z' && c !in '0'..'9' && c != '+' && c != '/') return null
         }
-        return type
+        return type.takeIf { validData(data) }
     }
 }
 

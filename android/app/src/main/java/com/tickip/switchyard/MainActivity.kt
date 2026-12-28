@@ -750,6 +750,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     // ── SiteTab.Host ─────────────────────────────────────────────────
 
     override fun isShown(tab: SiteTab) = shown === tab
+    override fun pageExportVisible(tab: SiteTab) = onScreen && shown === tab && !fullscreen.isShowing
 
     override fun onTabChanged(tab: SiteTab) {
         // Once a notice replaced the chooser's document, its delayed result must

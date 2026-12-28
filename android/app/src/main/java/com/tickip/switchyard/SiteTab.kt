@@ -61,6 +61,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
 
     interface Host {
         fun isShown(tab: SiteTab): Boolean
+        fun pageExportVisible(tab: SiteTab): Boolean
         /** Loading, or the problem, changed. */
         fun onTabChanged(tab: SiteTab)
         fun onTabGone(tab: SiteTab, crashed: Boolean)
@@ -177,6 +178,17 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         }
     }
     private var cancelPageExport: (() -> Unit)? = null
+    private var exportEpoch = 0L
+    private var exportTapAt: Long? = null
+
+    private fun invalidatePageExport() {
+        exportEpoch++
+        exportTapAt = null
+        cancelPageExport?.invoke()
+    }
+
+    private fun healthyExportDocument() = isCurrent() && problem == null && web.visibility == View.VISIBLE &&
+        host.pageExportVisible(this)
 
     /** Main thread: reject callbacks from a closed or superseded profile. */
     internal fun isCurrent() = !closed && prefs.site(site.id)?.let { !it.externalBrowser && SiteStorage.sameRevision(it, site) } == true
@@ -273,6 +285,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         if (!shown) {
             fullscreenActivation.clear()
             contextEpoch.invalidate()
+            exportTapAt = null
         }
         web.setRuns(runs)
         notes.setAway(!shown)
@@ -282,7 +295,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         contextEpoch.invalidate()
         closed = true
         freshNavigation.cancel()
-        cancelPageExport?.invoke()
+        invalidatePageExport()
         fullscreenActivation.clear()
         flush()
         popupLogins.clear().forEach { it.cancel() }
@@ -298,7 +311,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     private fun startAfresh(loads: Boolean = false, byPage: Boolean = false) {
         contextEpoch.invalidate()
         freshNavigation.cancel()
-        cancelPageExport?.invoke()
+        invalidatePageExport()
         fullscreenActivation.clear()
         if (loads) {
             pageToolsGeneration++
@@ -321,7 +334,8 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     private fun fail(what: Problem) {
         contextEpoch.invalidate()
         freshNavigation.cancel()
-        cancelPageExport?.invoke()
+        invalidatePageExport()
+        downloads.onNewPage()
         fullscreenActivation.clear()
         failedUrl = what.url
         problem = what
@@ -439,7 +453,11 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         web.setOnKeyListener { _, _, event ->
             if (event.action == KeyEvent.ACTION_DOWN) {
                 gate.onTouch()
-                if (event.keyCode in enterKeys) downloads.onTap(SystemClock.elapsedRealtime())
+                if (event.keyCode in enterKeys) {
+                    val now = SystemClock.elapsedRealtime()
+                    downloads.onTap(now)
+                    if (healthyExportDocument() && host.canAsk(this)) exportTapAt = now
+                }
                 if (event.repeatCount == 0 && (event.keyCode in enterKeys || event.keyCode == KeyEvent.KEYCODE_SPACE)) {
                     fullscreenInput()
                 }
@@ -478,7 +496,11 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
                     isTap = false
                     fullscreenActivation.clearInput()
                 }
-                MotionEvent.ACTION_UP -> if (isTap) downloads.onTap(SystemClock.elapsedRealtime())
+                MotionEvent.ACTION_UP -> if (isTap) {
+                    val now = SystemClock.elapsedRealtime()
+                    downloads.onTap(now)
+                    if (healthyExportDocument() && host.canAsk(this)) exportTapAt = now
+                }
                 MotionEvent.ACTION_CANCEL -> fullscreenActivation.clearInput()
                 // Two fingers zoom; they never refresh or grant a fullscreen takeover.
                 MotionEvent.ACTION_POINTER_DOWN -> { touches++; pageScrolled = true; isTap = false; fullscreenActivation.clearInput() }
@@ -502,6 +524,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
             val url = uri.toString()
             // Frames inside the page load what they like, but don't open apps.
             if (!request.isForMainFrame) return Address.parse(url) == null && uri.scheme !in setOf("about", "data", "blob")
+            invalidatePageExport()
             fullscreenActivation.clear()
             if (request.hasGesture()) freshNavigation.cancel()
             if (blockedSignIn(url)) return true
@@ -528,13 +551,18 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
                 return Profiles.blockedResponse()
             }
             ports.onRequest(url, newPage = request.isForMainFrame)
-            if (request.isForMainFrame) activity.runOnUiThread { if (!closed) asking(url) }
+            if (request.isForMainFrame) activity.runOnUiThread {
+                if (!closed) {
+                    invalidatePageExport()
+                    asking(url)
+                }
+            }
             return null
         }
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             contextEpoch.invalidate()
-            cancelPageExport?.invoke()
+            invalidatePageExport()
             fullscreenActivation.clear()
             if (url != null && blockedSignIn(url)) {
                 view.stopLoading()
@@ -555,13 +583,13 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
-            // Even SPA/hash A-to-B-to-A must invalidate the old menu or share.
+            // Even A -> B -> A SPA/history transitions invalidate the old menu,
+            // picture share, and generated export consent.
             contextEpoch.invalidate()
+            invalidatePageExport()
+            downloads.onNewPage()
             // Also fires for pages that change address without a full load; those were never asked for.
-            if (Address.samePage(url, arriving)) {
-                arriving = null
-                downloads.onNewPage()
-            }
+            if (Address.samePage(url, arriving)) arriving = null
             settled(url)
             // A fragment or SPA history change invalidates an open menu and fullscreen grants.
             fullscreenActivation.clear()
@@ -726,6 +754,11 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     private fun download(url: String, userAgent: String?, disposition: String?, type: String?, size: Long, source: WebView = web) {
         if (!isCurrent()) return
         val generated = url.startsWith("blob:") || url.startsWith("data:")
+        if (generated && (problem != null || source !== web)) {
+            downloads.onNewPage()
+            host.pageExportFailed(this, R.string.download_blob_changed)
+            return
+        }
         if ((url.startsWith("data:") && url.length > PageExport.MAX_ENCODED) ||
             (url.startsWith("blob:") && url.length > 8192)) {
             host.pageExportFailed(this, R.string.download_blob_big)
@@ -764,7 +797,13 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
             }
             else -> return host.downloadFailed(R.string.download_unknown)
         }
-        when (downloads.decide(file, file.installable, host.isShown(this), SystemClock.elapsedRealtime())) {
+        val now = SystemClock.elapsedRealtime()
+        val visibleConsent = if (generated) {
+            val tapped = exportTapAt?.let { now - it in 0L..DownloadGate.TAP_MS } == true
+            exportTapAt = null
+            tapped && healthyExportDocument() && host.canAsk(this)
+        } else host.isShown(this)
+        when (downloads.decide(file, file.installable, visibleConsent, now)) {
             DownloadGate.Decision.START -> { file.prepare(); file.start() }
             DownloadGate.Decision.ASK -> { file.prepare(); host.askDownload(this) }
             DownloadGate.Decision.BLOCK -> if (host.isShown(this) && downloads.tellBlocked()) host.sayBlocked(R.string.download_blocked)
@@ -787,18 +826,27 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     /** Data addresses already contain their bytes, but still hold the exact page's consent. */
     private fun dataOffer(url: String, source: WebView, name: String, kind: String?, own: String): FileOffer {
         val size = DownloadRules.dataSize(url)
-        val generation = pageToolsGeneration
+        val generation = exportEpoch
         val page = web.url
         val deadline = SystemClock.elapsedRealtime() + PageExport.TIME_MS
         val token = Any()
         var payload: String? = url
         var failure = R.string.download_blob_changed
+        var reported = false
+        lateinit var file: FileOffer
         lateinit var cancel: () -> Unit
-        cancel = {
+        fun report(res: Int) {
+            if (reported || !isCurrent()) return
+            reported = true
+            host.pageExportFailed(this, res)
+        }
+        fun end(notify: Boolean) {
             payload = null
             PageExport.release(token)
             if (cancelPageExport === cancel) cancelPageExport = null
+            if (downloads.discard(file) && notify && host.pageExportVisible(this)) report(failure)
         }
+        cancel = { end(true) }
         fun prepare() {
             if (source !== web || page == null) { cancel(); return }
             if (!PageExport.reserve(token)) { failure = R.string.download_blob_busy; cancel(); return }
@@ -807,15 +855,17 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         }
         fun start() {
             val data = payload
-            cancel()
-            if (data == null || !isCurrent() || web.url != page || pageToolsGeneration != generation ||
+            end(false)
+            if (data == null || !healthyExportDocument() || web.url != page || exportEpoch != generation ||
                 SystemClock.elapsedRealtime() >= deadline) {
-                host.pageExportFailed(this, failure)
-            } else if (DownloadRules.isInstallable(name, DownloadRules.dataType(data)) && !DownloadRules.isInstallable(name, kind)) {
-                host.pageExportFailed(this, R.string.download_blob_failed)
+                report(failure)
+            } else if (!PageExport.validData(data) ||
+                (DownloadRules.isInstallable(name, DownloadRules.dataType(data)) && !DownloadRules.isInstallable(name, kind))) {
+                report(R.string.download_blob_failed)
             } else host.saveDataUrl(data, name)
         }
-        return FileOffer(name, kind, size, own, ::prepare, ::start, cancel)
+        file = FileOffer(name, kind, size, own, ::prepare, ::start, { end(false) })
+        return file
     }
 
     /**
@@ -825,16 +875,17 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
      */
     private fun blob(url: String, disposition: String?, type: String?, own: String, page: String): FileOffer {
         val name = Downloads.nameFor("", disposition?.takeIf { it.length <= 8192 }, type)
-        val generation = pageToolsGeneration
+        val generation = exportEpoch
         val state = BlobRead(generation, page, SystemClock.elapsedRealtime())
         val key = "window['_sy${UUID.randomUUID().toString().replace("-", "")}']"
         var prepared = false
         var failure = R.string.download_blob_changed
         var reported = false
+        lateinit var file: FileOffer
         lateinit var cancel: () -> Unit
 
-        fun sameDocument() = isCurrent() && web.url == page && pageToolsGeneration == generation
-        fun live() = sameDocument() && state.live(pageToolsGeneration, web.url, SystemClock.elapsedRealtime())
+        fun sameDocument() = isCurrent() && problem == null && web.url == page && exportEpoch == generation
+        fun live() = sameDocument() && state.live(exportEpoch, web.url, SystemClock.elapsedRealtime())
         fun report(res: Int) {
             if (reported || !isCurrent()) return
             reported = true
@@ -844,12 +895,14 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
             if (!state.finish()) return
             if (cancelPageExport === cancel) cancelPageExport = null
             PageExport.release(state)
-            if (prepared && sameDocument()) {
+            val waiting = downloads.discard(file)
+            // Only delete our random scratch key, not page data; no capture on the new document.
+            if (prepared && isCurrent() && Address.sameOrigin(web.url, page)) {
                 try { web.evaluateJavascript("delete $key", null) } catch (_: RuntimeException) { }
             }
             if (res != null) {
                 failure = res
-                if (state.approved) report(res)
+                if (state.approved || waiting && host.pageExportVisible(this)) report(res)
             } else if (data != null && sameDocument()) {
                 host.saveDataUrl(data, name)
             }
@@ -924,12 +977,14 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         }
         fun start() {
             if (state.approved) return
+            if (!healthyExportDocument()) { terminal(R.string.download_blob_changed); report(failure); return }
             if (!state.approve()) { report(failure); return }
             if (check()) poll()
         }
         // Discard explicitly declined offers without reporting a failure.
         fun drop() { terminal(null) }
-        return FileOffer(name, type, 0, own, ::prepare, ::start, ::drop)
+        file = FileOffer(name, type, 0, own, ::prepare, ::start, ::drop)
+        return file
     }
 
     private fun jsText(result: String?): String? = try {

@@ -138,7 +138,11 @@ class DownloadGate<T>(private val requireConfirmation: Boolean = false) {
     fun next(): T? = waiting.firstOrNull()
 
     /** Returns the files that no longer wait: [file] after a yes, all of them after a no. */
+    /** Expiry or navigation removes just this old offer, never another one. */
+    fun discard(file: T): Boolean = waiting.remove(file)
+
     fun answer(file: T, yes: Boolean): List<T> {
+        if (file !in waiting) return emptyList()
         if (yes) return if (waiting.remove(file)) listOf(file) else emptyList()
         refused = true
         told = true

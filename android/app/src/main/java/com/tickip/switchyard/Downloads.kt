@@ -3,11 +3,9 @@ package com.tickip.switchyard
 import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
-import android.util.Base64
 import android.webkit.CookieManager
 import android.webkit.MimeTypeMap
 import java.io.IOException
@@ -105,16 +103,7 @@ object Downloads {
     /** Files the page made itself, handed over as a data: address. */
     fun saveDataUrl(context: Context, dataUrl: String, name: String) {
         run(context, name, dataUrl.length) { job ->
-            if (dataUrl.length > PageExport.MAX_ENCODED || dataUrl.indexOf(',') !in 5 until PageExport.HEADER_MAX) throw Failure(R.string.download_failed)
-            val payload = dataUrl.substringAfter(',', "")
-            val bytes = try {
-                if (dataUrl.substringBefore(',').endsWith(";base64", true)) {
-                    Base64.decode(if ('%' in payload) Uri.decode(payload) else payload, Base64.DEFAULT)
-                } else Uri.decode(payload).toByteArray()
-            } catch (_: IllegalArgumentException) {
-                throw Failure(R.string.download_failed)
-            }
-            if (bytes.size > PageExport.MAX_BYTES) throw Failure(R.string.download_failed)
+            val bytes = PageExport.decodeData(dataUrl) ?: throw Failure(R.string.download_failed)
             bytes.inputStream().use { write(job, it, bytes.size.toLong()) }
         }
     }
