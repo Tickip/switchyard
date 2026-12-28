@@ -61,6 +61,18 @@ class SiteFileTest {
         assertEquals(may, ImportPlan(listOf(may), listOf(c.copy(id = "x"))).replace().single())
     }
 
+    @Test fun browserPreferenceIsLocalAndCannotComeFromAMaliciousImport() {
+        val external = c.copy(externalBrowser = true)
+        assertEquals(listOf(external), SiteFile.decode(SiteFile.encode(listOf(external))))
+        assertFalse(SiteFile.export(listOf(external)).contains("externalBrowser"))
+        assertFalse(SiteFile.sanitizedShare(listOf(external)).text.contains("externalBrowser"))
+        val imported = (file("""[{"address":"https://example.com/","externalBrowser":true}]""") as Parsed.Ok).sites.single()
+        assertFalse(imported.externalBrowser)
+        val replaced = ImportPlan(listOf(external), listOf(c.copy(id = "x"))).replace().single()
+        assertTrue(replaced.externalBrowser)
+        assertFalse(ImportPlan(emptyList(), listOf(imported)).add().single().externalBrowser)
+    }
+
     @Test fun alertSwitchesTravelWithTheList() {
         val on = a.copy(alertDown = true, alertPrinter = true)
         assertEquals(listOf(on, b), SiteFile.decode(SiteFile.encode(listOf(on, b))))

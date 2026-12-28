@@ -92,6 +92,24 @@
     <string name="address_label">Address</string>
     <string name="address_intro">The same address you would type in a browser. Without http:// or https:// in front, Switchyard uses https for sites on the internet and http for devices at home.</string>
     <string name="address_hint">example.com</string>
+    <string name="external_browser_label">Use an external browser</string>
+    <string name="external_browser_hint">Choose this for sites that need a full browser for sign-in. Switchyard keeps the entry but opens it only after you confirm. In-app page, login, website notification and background page options are paused; separate device alerts still run if enabled.</string>
+    <string name="external_browser_row">%1$s · Browser</string>
+    <string name="external_site_title">Open %1$s in a browser</string>
+    <string name="external_site_text">This entry is set to use a separate browser. Switchyard will not load it here or automatically launch the browser from a link, share, shortcut or alert.</string>
+    <string name="external_browser_open">Open browser</string>
+    <string name="external_browser_title">Open site in a browser?</string>
+    <string name="external_browser_address">Address to send to your browser:\n%1$s</string>
+    <string name="external_browser_privacy">Your browser has its own cookies, sign-in and history. Switchyard does not transfer its cookies, saved logins or an interrupted sign-in request. Your browser controls what happens after opening.</string>
+    <string name="external_browser_http_warning">This is plain HTTP, not an encrypted connection. Continue only if you trust this address and network. This does not grant HTTP permission inside Switchyard.</string>
+    <string name="external_browser_exact">Saved address…</string>
+    <string name="external_browser_exact_title">Send the full saved address?</string>
+    <string name="external_browser_address_warning">The saved path, query or fragment may contain private information or a sign-in token. This exact address will be sent to your browser and may appear in its history. Choose Cancel if you are unsure.</string>
+    <string name="external_browser_invalid">The saved address cannot be safely opened in another app. Check it in Edit site.</string>
+    <string name="external_browser_missing">No suitable browser could open the address. Install or enable a browser and try again.</string>
+    <string name="google_signin_title">Google sign-in needs a browser</string>
+    <string name="google_signin_text">Google does not allow its sign-in in embedded web views like this one. Open %1$s in your browser and start signing in again. Other providers or passkeys may also need a browser. Switchyard cannot transfer that browser session back into the app.</string>
+
     <string name="pull_label">Pull down to refresh</string>
     <string name="pull_intro">Works at the very top of a page. Turn it off if it gets in the way on this site.</string>
     <string name="site_text_label">Page text size</string>

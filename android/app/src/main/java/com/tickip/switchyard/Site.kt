@@ -30,6 +30,8 @@ data class Site(
     val display: SiteDisplay = SiteDisplay(),
     /** Optional local list group; travels with a complete backup, never a sanitized share. */
     val group: String? = null,
+    /** Browser-only preference on this phone; no automatic external launch and never exported. */
+    val externalBrowser: Boolean = false,
 ) {
     /** Nothing is loaded from it or sent to it until the user has accepted that. */
     val needsHttpYes: Boolean get() = !httpAccepted && !Address.isHttps(url) && !PrivateHost.isIn(url)

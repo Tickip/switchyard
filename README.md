@@ -24,6 +24,34 @@ no signing key, password or token is stored in it or its history.
   tap each time the app is started. Forget them under **Edit site** or **Settings**.
 - **Login page.** Some sites only say "unauthorized" when you're logged out.
   Fill in the site's **Login page address** and the app opens it for you.
+- **Sign-in that needs a full browser.** Google's OAuth policies prohibit
+  sign-in inside embedded WebViews. Switchyard recognizes common top-level
+  Google Accounts authorization paths and explains the browser alternative
+  instead of forwarding the interrupted request. Other providers may also
+  refuse embedded sign-in; arbitrary passkeys/WebAuthn are not supported here.
+  Android's WebView Credential Manager integration requires a site-owned app
+  association and runtime WebView support, not impersonating a different
+  browser. See [Google's OAuth policies](https://developers.google.com/identity/protocols/oauth2/policies)
+  and [Android's WebView authentication guidance](https://developer.android.com/identity/sign-in/credential-manager-webview).
+  Switchyard does not claim to recognize every provider, frame, redirect or
+  provider-generated error, and does not change its browser identity to bypass
+  their restrictions.
+- **Use an external browser** in Edit site keeps an entry in the list but does
+  not open or run its in-app page, including from a shortcut, shared link,
+  another site or alert. When selected, it shows an **Open browser** choice;
+  only your explicit confirmation will send the origin's home page to a
+  browser. A separate **Saved address** choice and confirmation can send the
+  exact saved path, query or fragment; those may carry private tokens and
+  enter the browser's history. An unencrypted HTTP address is clearly warned
+  about before opening. Shared/link/alert destinations and interrupted
+  authorization URLs are never forwarded by this mode. The browser uses its
+  own cookies and logins; no Switchyard credentials, cookies or session are
+  transferred and the browser session cannot be imported back. The preference
+  stays on this phone and is not in exported lists. In-app page/background
+  options are dormant while in browser mode, but independently enabled device
+  alerts still run. This mode applies to the saved entry, not every other
+  entry on the same origin. Switchyard cannot enforce its page isolation rules
+  after a browser takes over.
 - **Files.** Upload any kind of file, and download to the phone's Downloads
   folder. The app asks first when a site starts a download by itself, and always
   for files that can install an app.

@@ -63,6 +63,21 @@
             android:maxLines="1" />
 
         <Switch
+            android:id="@+id/external_browser"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:minHeight="48dp"
+            android:text="@string/external_browser_label"
+            android:textColor="@color/text"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            style="@style/Hint"
+            android:text="@string/external_browser_hint" />
+
+        <Switch
             android:id="@+id/pull"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

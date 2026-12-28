@@ -62,6 +62,7 @@ class EditSiteActivity : Activity() {
             textZoom.setSelection(SiteDisplay.TEXT_ZOOMS.indexOf(site.display.textZoom).coerceAtLeast(0))
             desktopView.isChecked = site.display.desktop
             darkPages.isChecked = site.display.darkPages
+            externalBrowser.isChecked = site.externalBrowser
             alertDown.isChecked = site.alertDown
             alertPrinter.isChecked = site.alertPrinter
             alertFeed.isChecked = site.alertFeed
@@ -79,6 +80,7 @@ class EditSiteActivity : Activity() {
             if (id == R.id.notes_allowed && hasWindowFocus()) Alerts.askPermission(this, REQUEST_NOTIFICATIONS)
             showAlerts()
         }
+        externalBrowser.setOnCheckedChangeListener { _, _ -> showAlerts() }
         background.setOnCheckedChangeListener { _, on ->
             if (on && hasWindowFocus()) Alerts.askPermission(this, REQUEST_NOTIFICATIONS)
             showAlerts()
@@ -105,6 +107,7 @@ class EditSiteActivity : Activity() {
     private val textZoom by lazy { findViewById<Spinner>(R.id.site_text_zoom) }
     private val desktopView by lazy { findViewById<Switch>(R.id.desktop_view) }
     private val darkPages by lazy { findViewById<Switch>(R.id.dark_pages) }
+    private val externalBrowser by lazy { findViewById<Switch>(R.id.external_browser) }
     private val alertDown by lazy { findViewById<Switch>(R.id.alert_down) }
     private val alertPrinter by lazy { findViewById<Switch>(R.id.alert_printer) }
 
@@ -175,6 +178,7 @@ class EditSiteActivity : Activity() {
                 darkPages = darkPages.isChecked,
             ),
             group = old?.group,
+            externalBrowser = externalBrowser.isChecked,
         )
         val proposed = SiteList.put(sites, site)
         SiteFile.changeLimit(sites, proposed)?.let { return say(getString(it.messageRes())) }
@@ -220,8 +224,17 @@ class EditSiteActivity : Activity() {
         val last = site?.let { Alerts.state(this, it).last }
         show(R.id.alert_down_note, alertDown.isChecked)
         show(R.id.alerts, on)
-        val pagesMay = notes.checkedRadioButtonId == R.id.notes_allowed
-        show(R.id.alerts_blocked, on && !Alerts.allowed(this) || (pagesMay || background.isChecked) && !WebNotes.allowed(this))
+        val embedded = !externalBrowser.isChecked
+        pull.isEnabled = embedded
+        identifyApp.isEnabled = embedded
+        textZoom.isEnabled = embedded
+        desktopView.isEnabled = embedded
+        darkPages.isEnabled = embedded && WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)
+        login.isEnabled = embedded
+        background.isEnabled = embedded
+        for (id in noteChoices.values) findViewById<View>(id).isEnabled = embedded
+        val pagesMay = embedded && notes.checkedRadioButtonId == R.id.notes_allowed
+        show(R.id.alerts_blocked, on && !Alerts.allowed(this) || (pagesMay || embedded && background.isChecked) && !WebNotes.allowed(this))
         val url = Address.normalize(address.text.toString())
         // Once a check got through, the printer evidently doesn't need one.
         val works = last?.printer == LastCheck.Printer.OK

@@ -190,7 +190,8 @@ class SitePicker(private val activity: Activity, private val prefs: Prefs, priva
                 text = site.name
                 typeface = if (current) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             }
-            val address = Address.display(site.url)
+            val address = if (site.externalBrowser) activity.getString(R.string.external_browser_row, Address.display(site.url))
+                else Address.display(site.url)
             view.findViewById<TextView>(R.id.address).text = address
             view.findViewById<View>(R.id.current_site).visibility = if (current) View.VISIBLE else View.GONE
             view.findViewById<TextView>(R.id.site_group).apply {
@@ -379,6 +380,10 @@ class SitePicker(private val activity: Activity, private val prefs: Prefs, priva
 
 /** Changing the list, with everything that hangs on it. Used by the list, the edit screen and import. */
 object SiteChanges {
+    // Owned by the live MainActivity; browser-mode changes can close a paused
+    // background page immediately, even if the user stays in the editor.
+    internal var closeBrowserTabs: ((Set<String>) -> Unit)? = null
+
     /** Asks before removing [site]. */
     fun remove(activity: Activity, prefs: Prefs, site: Site, done: () -> Unit) {
         AlertDialog.Builder(activity)
@@ -396,6 +401,7 @@ object SiteChanges {
     fun listChanged(activity: Activity, prefs: Prefs, sites: List<Site>) {
         val before = prefs.sites
         prefs.sites = sites
+        closeBrowserTabs?.invoke(prefs.sites.filter { it.externalBrowser }.mapTo(mutableSetOf()) { it.id })
         val left = before.map { it.url } - sites.map { it.url }.toSet()
         if (left.isNotEmpty()) LoginStore(activity).forget { scope -> left.any { scope.isFor(it) } && sites.none { scope.isFor(it.url) } }
         Profiles.removeUnused(prefs)

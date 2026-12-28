@@ -45,13 +45,15 @@ sealed class Problem {
     data class NeedsLoginPage(override val url: String) : Problem()
     data class StillLoggedOut(override val url: String) : Problem()
     data class LoginCancelled(override val url: String) : Problem()
+    /** Keep only the saved site's URL, not the interrupted authorization request. */
+    data class BrowserSignIn(override val url: String) : Problem()
     data class Moved(override val url: String, val newAddress: String) : Problem()
     /** On the internet without https, and the user hasn't accepted that. */
     data class NotSecure(override val url: String) : Problem()
     data class Crashed(override val url: String) : Problem()
 
     /** Whether a page that does load later on makes this one moot. */
-    val clearsItself: Boolean get() = this !is Certificate && this !is Moved && this !is NotSecure && this !is Crashed
+    val clearsItself: Boolean get() = this !is Certificate && this !is Moved && this !is NotSecure && this !is Crashed && this !is BrowserSignIn
 }
 
 /** One loaded site: its WebView and what the app knows about it. Main thread, except where noted. */
@@ -147,7 +149,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     @Volatile private var closed = false
 
     /** Main thread: reject callbacks from a closed or superseded profile. */
-    internal fun isCurrent() = !closed && SiteStorage.sameRevision(prefs.site(site.id), site)
+    internal fun isCurrent() = !closed && prefs.site(site.id)?.let { !it.externalBrowser && SiteStorage.sameRevision(it, site) } == true
 
     init {
         configure()
@@ -157,7 +159,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
 
     /** [byPage]: a link in the page led here, not something the user did in the app. */
     fun load(url: String, byPage: Boolean = false) {
-        if (held(url)) return
+        if (held(url) || blockedSignIn(url)) return
         // Going to another "#" part of the page on screen loads nothing, so nothing would end the progress bar.
         startAfresh(loads = !('#' in url && Address.samePage(url, web.url)), byPage)
         requested = url
@@ -166,7 +168,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
 
     /** Shows [url] as it is now, also when this page is open already, or open at another "#" part. */
     fun loadFresh(url: String) {
-        if (held(url)) return
+        if (held(url) || blockedSignIn(url)) return
         startAfresh(loads = true)
         requested = url
         if (web.url == null) return web.loadUrl(url)
@@ -184,7 +186,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
 
     fun reload() {
         val again = problem?.url ?: web.url?.takeIf { it != "about:blank" } ?: prefs.lastPage(site)
-        if (held(again)) return
+        if (held(again) || blockedSignIn(again)) return
         startAfresh(loads = true)
         // reload() rather than loadUrl for the same page: an address with a "#" would only scroll.
         if (Address.samePage(again, web.url)) web.reload()
@@ -304,9 +306,19 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
 
     // ── links ────────────────────────────────────────────────────────
 
+    /** Known Google authorization pages need a real browser; don't forward their URLs. */
+    private fun blockedSignIn(url: String): Boolean {
+        if (!BrowserOpening.googleSignIn(url)) return false
+        if (isCurrent()) {
+            popupLogins.clear().forEach { it.cancel() }
+            fail(Problem.BrowserSignIn(site.url))
+        }
+        return true
+    }
+
     /** True when [uri] was opened somewhere else (or refused), so this page must not follow it. */
     private fun handledElsewhere(uri: Uri): Boolean {
-        if (!isCurrent()) return true
+        if (!isCurrent() || blockedSignIn(uri.toString())) return true
         val route = Route.of(uri.toString(), site, prefs.sites)
         if (route == Route.Stay) return false
         loading = -1
@@ -429,6 +441,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
             // Frames inside the page load what they like, but don't open apps.
             if (!request.isForMainFrame) return Address.parse(url) == null && uri.scheme !in setOf("about", "data", "blob")
             fullscreenActivation.clear()
+            if (blockedSignIn(url)) return true
             gate.onNavigation(request.isRedirect, request.hasGesture())
             // Only right after the user opened the site: a page can't bring this screen up later.
             if (request.isRedirect && gate.isFirstLoad && Route.of(url, site, prefs.sites) == Route.Outside && Route.isMove(url, site)) {
@@ -446,6 +459,11 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             val url = request.url.toString()
             blocked(request)?.let { return it }
+            // shouldOverrideUrlLoading isn't invoked for every navigation (e.g. POST).
+            if (request.isForMainFrame && BrowserOpening.googleSignIn(url)) {
+                activity.runOnUiThread { if (!closed) blockedSignIn(url) }
+                return Profiles.blockedResponse()
+            }
             ports.onRequest(url, newPage = request.isForMainFrame)
             if (request.isForMainFrame) activity.runOnUiThread { if (!closed) asking(url) }
             return null
@@ -453,6 +471,10 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             fullscreenActivation.clear()
+            if (url != null && blockedSignIn(url)) {
+                view.stopLoading()
+                return
+            }
             popupLogins.newPage()
             pageToolsGeneration++
             pageFinished = false
@@ -508,7 +530,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
                 LoginRule.Action.OPEN_LOGIN_PAGE -> {
                     guard.onOpened(now)
                     val login = site.loginUrl!!
-                    view.post { if (isCurrent()) web.loadUrl(login) }
+                    view.post { if (isCurrent() && !blockedSignIn(login)) web.loadUrl(login) }
                 }
             }
         }

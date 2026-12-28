@@ -91,7 +91,9 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         if (tapped?.first?.let { it in ids } == true) tapped = null
         if (askingAndroid?.site?.id?.let { it in ids } == true) askingAndroid = null
     }
+    private val closeBrowserTabs: (Set<String>) -> Unit = { ids -> ids.forEach(::forgetTab) }
     private var appNotice: AlertDialog? = null
+    private var browserDialog: AlertDialog? = null
     private var positionDialog: AlertDialog? = null
     private var noticeKey: Pair<String, String>? = null
     private var pageFocusMode = ViewGroup.FOCUS_BEFORE_DESCENDANTS
@@ -145,6 +147,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         Downloads.listener = this
         Background.listener = settler
         SiteDataReset.closeTabs = resetTabs
+        SiteChanges.closeBrowserTabs = closeBrowserTabs
         WebNotes.onSwiped = { site, key -> tabs[site]?.noteSwiped(key) }
         if (!rebuilt) {
             takeIntent(intent)
@@ -157,6 +160,8 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         positionDialog?.dismiss()
         shown?.revokeFullscreenAuthorization()
         fullscreen.hide()
+        browserDialog?.dismiss()
+        browserDialog = null
         pageTools.dismiss()
         takeIntent(intent)
     }
@@ -214,6 +219,8 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     override fun onPause() {
         onScreen = false
         fullscreen.hide()
+        browserDialog?.dismiss()
+        browserDialog = null
         pageTools.dismissMenu()
         settle()
         tabs.values.forEach { it.flush() }
@@ -238,6 +245,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         updates?.onDestroy()
         if (Downloads.listener === this) Downloads.listener = null
         if (SiteDataReset.closeTabs === resetTabs) SiteDataReset.closeTabs = null
+        if (SiteChanges.closeBrowserTabs === closeBrowserTabs) SiteChanges.closeBrowserTabs = null
         if (Background.listener === settler) {
             Background.listener = null
             WebNotes.onSwiped = null
@@ -249,6 +257,8 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         prompter.hide()
         pageTools.dismiss()
         appNotice?.dismiss()
+        browserDialog?.dismiss()
+        browserDialog = null
         positionDialog?.dismiss()
         fileChooser.cancelAll()
         shown = null
@@ -283,7 +293,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         var gone = false
         for ((id, tab) in tabs.toMap()) {
             val site = sites.firstOrNull { it.id == id }
-            if (site == null || site.url != tab.site.url || site.storage != tab.site.storage) {
+            if (site == null || site.externalBrowser || site.url != tab.site.url || site.storage != tab.site.storage) {
                 forgetTab(id)
                 gone = true
                 continue
@@ -326,7 +336,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     }
 
     private fun reviveBackground() {
-        for (site in prefs.sites.filter { it.id in revive && it.background && it.id !in tabs }) {
+        for (site in prefs.sites.filter { !it.externalBrowser && it.id in revive && it.background && it.id !in tabs }) {
             recent.use(site.id)
             start(tabFor(site))
         }
@@ -335,6 +345,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     /** The site's tab, made if need be; out of sight and with nothing in it yet. */
     private fun tabFor(site: Site): SiteTab = tabs.getOrPut(site.id) {
+        check(!site.externalBrowser) { "browser-only site" }
         SiteTab(this, site, prefs, this).also {
             it.web.visibility = View.GONE
             pages.addView(it.web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -349,10 +360,31 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     /** Puts [site] on screen where it was left, or at [url], loaded anew if [fresh]; [empty] loads nothing yet. */
     private fun open(site: Site, url: String? = null, fresh: Boolean = false, empty: Boolean = false) {
-        if (!SiteStorage.sameRevision(prefs.site(site.id), site)) return
-        if (tabs[site.id]?.let { !SiteStorage.sameRevision(site, it.site) } == true) forgetTab(site.id)
-        val isNew = site.id !in tabs
-        val tab = tabFor(site)
+        val current = prefs.site(site.id) ?: return
+        if (!SiteStorage.sameRevision(current, site)) return
+        if (tabs[current.id]?.let { !SiteStorage.sameRevision(current, it.site) } == true) forgetTab(current.id)
+        if (current.externalBrowser) {
+            // All callers, including shares, shortcuts, alerts and website links,
+            // can only show the browser-mode choice. An outside launch always
+            // requires a separate explicit action, never the supplied URL.
+            browserDialog?.dismiss()
+            browserDialog = null
+            shown?.revokeFullscreenAuthorization()
+            fullscreen.hide()
+            pageTools.dismiss()
+            prompter.hide()
+            links.hide()
+            shown?.web?.visibility = View.GONE
+            shown = null
+            prefs.currentId = current.id
+            forgetTab(current.id)
+            dropped.remove(current.id)
+            settle()
+            render()
+            return
+        }
+        val isNew = current.id !in tabs
+        val tab = tabFor(current)
         val before = shown
         if (before !== tab || url != null || fresh || empty) {
             fullscreen.hide()
@@ -418,7 +450,13 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         progress.progress = tab?.loading ?: 0
         if (tab == null || tab.loading < 0) swipe.isRefreshing = false
         swipe.isEnabled = tab != null && problem == null && tab.site.pullToRefresh
+        val external = if (tab == null) prefs.site(prefs.currentId)?.takeIf { it.externalBrowser } else null
         when {
+            tab == null && external != null -> showNotice(
+                getString(R.string.external_site_title, external.name), getString(R.string.external_site_text),
+                R.string.external_browser_open to { confirmBrowser(external) },
+                R.string.edit_site to { edit(external) }, R.string.open_list to { picker.show() },
+            )
             tab == null -> showNotice(
                 getString(R.string.no_sites_title), getString(R.string.no_sites_text),
                 R.string.add_site to { edit(null) }, R.string.settings_title to { settings() },
@@ -460,9 +498,58 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
                     R.string.http_use_https to { Route.secureAddress(site)?.let { useNewAddress(site, it) } },
                     R.string.http_accept to { acceptHttp(tab, problem.url) }, edit, list,
                 )
+            is Problem.BrowserSignIn -> {
+                prompter.hide()
+                links.hide()
+                showNotice(
+                    getString(R.string.google_signin_title), getString(R.string.google_signin_text, site.name),
+                    R.string.external_browser_open to { confirmBrowser(site) }, edit, retry, list,
+                )
+            }
             is Problem.Crashed ->
                 showNotice(getString(R.string.crashed_title), getString(R.string.crashed_text, site.name), retry, edit, list)
         }
+    }
+
+    private fun confirmBrowser(site: Site) {
+        fun current() = onScreen && prefs.currentId == site.id && BrowserOpening.sameSelection(prefs.site(site.id), site) &&
+            (site.externalBrowser || shown?.site == site)
+        if (!current() || browserDialog?.isShowing == true) return
+        val offer = BrowserOpening.offer(site)
+        if (offer == null) {
+            Toast.makeText(this, R.string.external_browser_invalid, Toast.LENGTH_LONG).show()
+            return
+        }
+        fun send(url: String) {
+            if (!current()) return
+            if (!ExternalBrowser.launch(this, url)) Toast.makeText(this, R.string.external_browser_missing, Toast.LENGTH_LONG).show()
+        }
+        fun text(url: String, exact: Boolean) = buildString {
+            append(getString(R.string.external_browser_address, url))
+            append("\n\n").append(getString(R.string.external_browser_privacy))
+            if (exact) append("\n\n").append(getString(R.string.external_browser_address_warning))
+            if (!Address.isHttps(url)) append("\n\n").append(getString(R.string.external_browser_http_warning))
+        }
+        // Keep the origin root as the default. The full saved URL requires a
+        // second confirmation because even a path can carry a private token.
+        fun exact(url: String) {
+            if (!current()) return
+            browserDialog = AlertDialog.Builder(this)
+                .setTitle(R.string.external_browser_exact_title)
+                .setMessage(text(url, true))
+                .setPositiveButton(R.string.external_browser_open) { _, _ -> send(url) }
+                .setNegativeButton(R.string.cancel, null)
+                .show()
+        }
+        val box = AlertDialog.Builder(this)
+            .setTitle(R.string.external_browser_title)
+            .setMessage(text(offer.root, false))
+            .setPositiveButton(R.string.external_browser_open) { _, _ -> send(offer.root) }
+            .setNegativeButton(R.string.cancel, null)
+        offer.saved?.let { url ->
+            box.setNeutralButton(R.string.external_browser_exact) { _, _ -> exact(url) }
+        }
+        browserDialog = box.show()
     }
 
     /** A full-screen message with up to four buttons, the first one being the likely choice. */
@@ -596,7 +683,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     }
 
     override fun canAsk(tab: SiteTab) = onScreen && shown === tab && tab.isCurrent() && !fullscreen.isShowing &&
-        !links.isUp && !prompter.isUp && !picker.isUp && !pageTools.isMenuUp && positionDialog?.isShowing != true && appNotice?.isShowing != true
+        !links.isUp && !prompter.isUp && !picker.isUp && !pageTools.isMenuUp && positionDialog?.isShowing != true && appNotice?.isShowing != true && browserDialog?.isShowing != true
 
     override fun askToOpen(tab: SiteTab, siteId: String?, uri: Uri) {
         val url = uri.toString()
