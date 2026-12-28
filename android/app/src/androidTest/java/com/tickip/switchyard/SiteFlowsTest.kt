@@ -623,8 +623,12 @@ class SiteFlowsTest {
         var noActionsMessage = false
         var focused = false
         instrumentation.runOnMainSync {
-            val exact = CompletedDownloads.snapshot().firstOrNull {
-                it.name == expected.name && it.mime == expected.mime && it.size == expected.size
+            val exact = CompletedDownloads.snapshot().firstOrNull { saved ->
+                // Some providers return an aggregate rather than a concrete
+                // URI for the insert. Resolve that exact URI independently
+                // before comparing every field; no filename-only fallback.
+                saved == expected || (concreteDownloadRow(saved.uri) == expected.uri &&
+                    saved == expected.copy(uri = saved.uri))
             }
             remembered = exact != null
             active = Downloads.hasActive
@@ -652,12 +656,27 @@ class SiteFlowsTest {
         return requireNotNull(action)
     }
 
+    private fun concreteDownloadRow(uri: Uri): Uri? =
+        context.contentResolver.query(uri, arrayOf(MediaStore.Downloads._ID, MediaStore.MediaColumns.VOLUME_NAME),
+            null, null, null)?.use { cursor ->
+            if (!cursor.moveToFirst() || cursor.isNull(1)) null else {
+                val row = ContentUris.withAppendedId(MediaStore.Downloads.getContentUri(cursor.getString(1)), cursor.getLong(0))
+                if (cursor.moveToNext()) null else row
+            }
+        }
+
     private fun findDownload(name: String): Uri? {
         val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
-        return context.contentResolver.query(collection, arrayOf(MediaStore.Downloads._ID),
+        return context.contentResolver.query(collection, arrayOf(MediaStore.Downloads._ID, MediaStore.MediaColumns.VOLUME_NAME),
             "${MediaStore.Downloads.DISPLAY_NAME}=? AND ${MediaStore.Downloads.IS_PENDING}=0",
             arrayOf(name), null)?.use { cursor ->
-            if (cursor.moveToFirst()) ContentUris.withAppendedId(collection, cursor.getLong(0)) else null
+            if (!cursor.moveToFirst() || cursor.isNull(1)) null else {
+                // The external collection is a synthetic aggregate. The insert
+                // resolves to a concrete volume; independently obtain the row's
+                // provider identity instead of manufacturing an aggregate URI.
+                val row = ContentUris.withAppendedId(MediaStore.Downloads.getContentUri(cursor.getString(1)), cursor.getLong(0))
+                if (cursor.moveToNext()) null else row // ambiguous fixture rows are not a match
+            }
         }
     }
 
