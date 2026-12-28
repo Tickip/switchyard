@@ -3,6 +3,7 @@ package com.tickip.switchyard
 import com.tickip.switchyard.SiteFile.Parsed
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -20,6 +21,23 @@ class SiteFileTest {
         assertEquals(listOf(a, b, c), SiteFile.decode(SiteFile.encode(listOf(a, b, c))))
         assertEquals(emptyList<Site>(), SiteFile.decode(null))
         assertEquals(emptyList<Site>(), SiteFile.decode("broken"))
+    }
+
+    @Test fun groupsTravelOnlyWithCompleteBackupAndOldFilesStayUngrouped() {
+        val grouped = listOf(a.copy(group = "Lab"), b, c.copy(group = "Work"))
+        assertEquals(grouped, SiteFile.decode(SiteFile.encode(grouped)))
+        assertEquals(grouped.mapIndexed { index, site -> site.copy(id = "new-${index + 1}") },
+            (import(SiteFile.export(grouped)) as Parsed.Ok).sites)
+        assertEquals(emptyList<String>(), SiteList.groupNames((file("""[{"address":"https://old.example.com/"}]""") as Parsed.Ok).sites))
+        assertEquals(listOf(null, null, null, "Lab"), (file("""[
+            {"address":"https://one.example.com/","group":true},
+            {"address":"https://two.example.com/","group":{}},
+            {"address":"https://three.example.com/","group":" "},
+            {"address":"https://four.example.com/","group":"  Lab  "}
+        ]""") as Parsed.Ok).sites.map { it.group })
+        assertEquals(grouped[0].group, ImportPlan(listOf(a), listOf(grouped[0])).replace().single().group)
+        assertNull(ImportPlan(listOf(a), listOf(grouped[0])).add().single().group)
+        assertFalse(SiteFile.sanitizedShare(grouped).text.contains("group"))
     }
 
     @Test fun storageNamesStayOnThePhone() {
@@ -76,6 +94,7 @@ class SiteFileTest {
         val original = Site(
             id = "private-storage-id",
             name = "Private label with key",
+            group = "Private group label",
             url = "https://example.com:8443/access-path?access=fictional-query#fictional-fragment",
             loginUrl = "https://example.com:8443/login?login=fictional-login",
             feedUrl = "https://example.com:8443/alerts?feed=fictional-feed",
@@ -100,7 +119,7 @@ class SiteFileTest {
         assertEquals(1, item.length())
         assertEquals("https://example.com:8443/", item.getString("address"))
         for (privateValue in listOf("access-path", "fictional-query", "fictional-fragment", "fictional-login",
-            "fictional-feed", "Private label", "private-storage-id", "hidden-profile")) {
+            "fictional-feed", "Private label", "private-storage-id", "hidden-profile", "Private group label")) {
             assertFalse(privateValue, share.text.contains(privateValue))
         }
         val imported = (import(share.text) as Parsed.Ok).sites.single()
@@ -117,6 +136,7 @@ class SiteFileTest {
         val restored = (import(backupBefore) as Parsed.Ok).sites.single()
         assertEquals(original.url, restored.url)
         assertEquals(original.name, restored.name)
+        assertEquals(original.group, restored.group)
         assertEquals(original.loginUrl, restored.loginUrl)
         assertEquals(original.feedUrl, restored.feedUrl)
         assertTrue(restored.alertFeed)

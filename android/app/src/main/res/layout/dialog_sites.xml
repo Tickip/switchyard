@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:focusableInTouchMode="true"
+    android:orientation="vertical">
+
+    <EditText
+        android:id="@+id/site_search"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="16dp"
+        android:hint="@string/search_sites"
+        android:inputType="text|textNoSuggestions"
+        android:imeOptions="actionDone|flagNoExtractUi|flagNoPersonalizedLearning"
+        android:importantForAutofill="no"
+        android:maxLength="160"
+        android:minHeight="48dp"
+        android:singleLine="true"
+        android:visibility="gone" />
+
+    <Button
+        android:id="@+id/group_filter"
+        style="@style/PlainButton"
+        android:layout_width="match_parent"
+        android:layout_marginHorizontal="16dp"
+        android:textAllCaps="false"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/list_filter_note"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="16dp"
+        android:text="@string/clear_filter_to_reorder"
+        android:textColor="@color/text_dim"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
+    <ListView
+        android:id="@+id/site_list"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:descendantFocusability="afterDescendants" />
+
+    <TextView
+        android:id="@+id/sites_empty"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:padding="24dp"
+        android:accessibilityLiveRegion="polite"
+        android:text="@string/no_matching_sites"
+        android:textColor="@color/text_dim"
+        android:visibility="gone" />
+</LinearLayout>

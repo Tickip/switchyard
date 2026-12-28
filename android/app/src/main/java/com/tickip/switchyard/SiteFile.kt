@@ -153,6 +153,7 @@ object SiteFile {
             if (s.display.desktop) put("desktopView", true)
             if (s.display.darkPages) put("darkPages", true)
         }
+        .apply { Site.cleanGroup(s.group)?.let { put("group", it) } }
 
     private fun read(o: JSONObject, id: String): Site? {
         val url = (o.opt("address") as? String)?.let { Address.normalize(it) } ?: return null
@@ -175,6 +176,7 @@ object SiteFile {
                 desktop = o.opt("desktopView") == true,
                 darkPages = o.opt("darkPages") == true,
             ),
+            group = Site.cleanGroup(o.opt("group") as? String),
         )
     }
 }

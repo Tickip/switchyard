@@ -46,6 +46,13 @@ no signing key, password or token is stored in it or its history.
   request for up to 20 seconds; the page could use it before you select the
   player control. New pages, site switches and leaving the app revoke it.
   This does not grant camera, microphone or other web permissions.
+- **Long site lists.** Search appears at eight sites and matches names, addresses
+  and group names. Change a site's optional group through its three-dot menu;
+  select a group or Ungrouped to narrow the list. The filter does not change
+  your saved order. With search cleared and All groups selected, hold a site's
+  six-dot handle and drag to another row (or tap the handle or use the site's
+  menu for Move up / Move down). The complete backup keeps groups; sanitized
+  sharing never includes them.
 - **Every site on its own.** Each site has its own cookies, logins and stored
   data, also when several run on one machine under different ports.
 - **Links** within a site stay there. A link to another site in your list

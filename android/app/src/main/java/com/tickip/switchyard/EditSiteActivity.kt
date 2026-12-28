@@ -174,6 +174,7 @@ class EditSiteActivity : Activity() {
                 desktop = desktopView.isChecked,
                 darkPages = darkPages.isChecked,
             ),
+            group = old?.group,
         )
         val proposed = SiteList.put(sites, site)
         SiteFile.changeLimit(sites, proposed)?.let { return say(getString(it.messageRes())) }

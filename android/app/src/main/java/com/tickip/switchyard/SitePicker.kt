@@ -2,6 +2,17 @@ package com.tickip.switchyard
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipData
+import android.text.Editable
+import android.text.InputFilter
+import android.text.InputType
+import android.text.TextWatcher
+import android.view.DragEvent
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.widget.Button
+import android.widget.EditText
+import android.widget.ListView
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Menu
@@ -20,43 +31,157 @@ class SitePicker(private val activity: Activity, private val prefs: Prefs, priva
         fun edit(site: Site?)
         fun delete(site: Site)
         fun settings()
+        fun pickerClosed()
     }
 
     private var dialog: AlertDialog? = null
-    val isUp: Boolean get() = dialog?.isShowing == true
+    private var secondary: AlertDialog? = null
+    val isUp: Boolean get() = dialog?.isShowing == true || secondary?.isShowing == true
 
     fun show() {
         if (isUp || activity.isFinishing) return
-        val adapter = Rows()
+        val body = activity.layoutInflater.inflate(R.layout.dialog_sites, null)
+        val list = body.findViewById<ListView>(R.id.site_list)
+        val search = body.findViewById<EditText>(R.id.site_search)
+        val groups = body.findViewById<Button>(R.id.group_filter)
+        val filterNote = body.findViewById<View>(R.id.list_filter_note)
+        val rows = Rows(list, groups, filterNote)
+        list.adapter = rows
+        list.itemsCanFocus = true
+        list.emptyView = body.findViewById(R.id.sites_empty)
+        list.setOnItemClickListener { _, _, position, _ -> rows.pick(rows.getItem(position)) }
+        search.visibility = if (rows.count >= 8) View.VISIBLE else View.GONE
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = rows.search(s?.toString().orEmpty())
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+        groups.setOnClickListener { rows.chooseGroup() }
         val builder = AlertDialog.Builder(activity)
-            .setTitle(if (adapter.isEmpty) R.string.no_sites_title else R.string.sites_title)
-            .setAdapter(adapter) { _, i -> actions.pick(adapter.getItem(i)) }
+            .setTitle(if (rows.isEmpty) R.string.no_sites_title else R.string.sites_title)
+            .setView(body)
             .setPositiveButton(R.string.add_site) { _, _ -> actions.edit(null) }
             .setNeutralButton(R.string.settings_title) { _, _ -> actions.settings() }
-        if (!adapter.isEmpty) builder.setNegativeButton(R.string.reload_page) { _, _ -> actions.reloadPage() }
-        dialog = builder.show()
-        dialog?.listView?.apply {
-            itemsCanFocus = true
-            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        if (!rows.isEmpty) builder.setNegativeButton(R.string.reload_page) { _, _ -> actions.reloadPage() }
+        val box = builder.create()
+        box.setOnDismissListener {
+            rows.endDrag()
+            if (dialog === box) {
+                dialog = null
+                secondary?.dismiss()
+                secondary = null
+            }
+            if (!isUp) actions.pickerClosed()
         }
+        dialog = box
+        box.show()
+        box.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        body.requestFocus()
+        rows.refresh()
     }
 
     fun hide() {
+        secondary?.dismiss()
+        secondary = null
         dialog?.dismiss()
         dialog = null
     }
 
-    private inner class Rows : BaseAdapter() {
-        private var sites = prefs.sites
+    private fun showSecondary(builder: AlertDialog.Builder): AlertDialog {
+        secondary?.dismiss()
+        val box = builder.create()
+        box.setOnDismissListener { if (secondary === box) secondary = null }
+        secondary = box
+        box.show()
+        return box
+    }
+
+    /** Native, local-only drag state. No external drag can supply a row or an order. */
+    private data class Drag(val id: String, val oldOrder: List<String>)
+
+    private inner class Rows(
+        private val list: ListView,
+        private val groups: Button,
+        private val filterNote: View,
+    ) : BaseAdapter() {
+        private var all = prefs.sites
+        private var sites = all
+        private var currentId = prefs.currentId
+        private var query = ""
+        private var group: String? = null
+        private var drag: Drag? = null
+        private var targetId: String? = null
+        private var edge = 0
+        private var dragX = 0f
+        private var dragY = 0f
+        private val dp = activity.resources.displayMetrics.density
+
+        private val edgeScroll = object : Runnable {
+            override fun run() {
+                if (drag == null || edge == 0 || !isUp) return
+                list.scrollListBy(edge * (12 * dp).toInt().coerceAtLeast(1))
+                markTarget()
+                list.postDelayed(this, 50)
+            }
+        }
+
+        private val canReorder get() = query.isBlank() && group == null && sites.size > 1
+        private val isFiltered get() = query.isNotBlank() || group != null
+
+        init {
+            list.setOnDragListener { _, event -> onDrag(event) }
+        }
 
         override fun getCount() = sites.size
         override fun getItem(position: Int) = sites[position]
         override fun getItemId(position: Int) = position.toLong()
 
+        fun search(text: String) {
+            query = text
+            endDrag()
+            refresh()
+        }
+
+        fun refresh() {
+            all = prefs.sites
+            currentId = prefs.currentId
+            val names = SiteList.groupNames(all)
+            if (!group.isNullOrEmpty() && names.none { it.equals(group, ignoreCase = true) }) group = null
+            sites = SiteList.visible(all, query, group)
+            groups.visibility = if (names.isEmpty() && group == null) View.GONE else View.VISIBLE
+            groups.text = when (val selected = group) {
+                null -> activity.getString(R.string.all_groups)
+                "" -> activity.getString(R.string.ungrouped_sites)
+                else -> activity.getString(R.string.group_filter_label, selected)
+            }
+            filterNote.visibility = if (isFiltered && all.size > 1) View.VISIBLE else View.GONE
+            notifyDataSetChanged()
+        }
+
+        fun chooseGroup() {
+            val values = listOf(null, "") + SiteList.groupNames(all)
+            val labels = values.map { when (it) {
+                null -> activity.getString(R.string.all_groups)
+                "" -> activity.getString(R.string.ungrouped_sites)
+                else -> activity.getString(R.string.site_group_label, it)
+            } }.toTypedArray()
+            showSecondary(AlertDialog.Builder(activity)
+                .setTitle(R.string.change_group)
+                .setSingleChoiceItems(labels, values.indexOfFirst { it.equals(group, ignoreCase = true) }) { box, which ->
+                    group = values[which]
+                    endDrag()
+                    refresh()
+                    box.dismiss()
+                }
+                .setNegativeButton(R.string.cancel, null))
+        }
+
         override fun getView(position: Int, recycled: View?, parent: ViewGroup): View {
             val view = recycled ?: activity.layoutInflater.inflate(R.layout.row_site, parent, false)
             val site = sites[position]
-            val current = site.id == prefs.currentId
+            val current = site.id == currentId
+            view.isActivated = site.id == targetId
             view.findViewById<TextView>(R.id.letter).apply {
                 text = site.letter
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(site.argb) }
@@ -68,37 +193,188 @@ class SitePicker(private val activity: Activity, private val prefs: Prefs, priva
             val address = Address.display(site.url)
             view.findViewById<TextView>(R.id.address).text = address
             view.findViewById<View>(R.id.current_site).visibility = if (current) View.VISIBLE else View.GONE
+            view.findViewById<TextView>(R.id.site_group).apply {
+                visibility = if (site.group == null) View.GONE else View.VISIBLE
+                text = site.group?.let { activity.getString(R.string.site_group_label, it) }.orEmpty()
+            }
             view.findViewById<View>(R.id.site_details).apply {
-                contentDescription = activity.getString(
+                val label = activity.getString(
                     if (current) R.string.site_row_current_label else R.string.site_row_label,
                     site.name, address,
                 )
-                setOnClickListener { hide(); actions.pick(site) }
+                contentDescription = site.group?.let { activity.getString(R.string.site_row_group, label, it) } ?: label
+                setOnClickListener { pick(site) }
+            }
+            view.findViewById<View>(R.id.drag_site).apply {
+                visibility = if (canReorder) View.VISIBLE else View.GONE
+                contentDescription = activity.getString(R.string.move_site_label, site.name)
+                // A tap/keyboard activation exposes equivalent move controls. Long press starts drag.
+                setOnClickListener { moveMenu(it, site) }
+                setOnLongClickListener { startDrag(it, view, site) }
             }
             view.findViewById<View>(R.id.more).apply {
                 contentDescription = activity.getString(R.string.more_for, site.name)
-                setOnClickListener { menu(it, site, position) }
+                setOnClickListener { menu(it, site) }
             }
             return view
         }
 
-        private fun menu(anchor: View, site: Site, position: Int) = PopupMenu(activity, anchor).apply {
+        fun pick(site: Site) {
+            val latest = prefs.site(site.id) ?: return refresh()
+            hide()
+            actions.pick(latest)
+        }
+
+        private fun menu(anchor: View, site: Site) = PopupMenu(activity, anchor).apply {
             fun item(title: Int, act: () -> Unit) =
                 menu.add(Menu.NONE, Menu.NONE, Menu.NONE, title).setOnMenuItemClickListener { act(); true }
             item(R.string.start_page) { hide(); actions.startPage(site) }
             item(R.string.edit_site) { hide(); actions.edit(site) }
+            item(R.string.change_group) { editGroup(site) }
             item(R.string.add_to_home) { HomeScreen.add(activity, site) }
-            if (position > 0) item(R.string.move_up) { move(site, -1) }
-            if (position < count - 1) item(R.string.move_down) { move(site, 1) }
+            addMoveItems(menu, site)
             item(R.string.delete_site) { hide(); actions.delete(site) }
         }.show()
 
+        private fun moveMenu(anchor: View, site: Site) = PopupMenu(activity, anchor).apply {
+            addMoveItems(menu, site)
+        }.show()
+
+        private fun addMoveItems(menu: Menu, site: Site) {
+            if (!canReorder) return
+            val position = all.indexOfFirst { it.id == site.id }
+            if (position > 0) menu.add(R.string.move_up).setOnMenuItemClickListener { move(site, -1); true }
+            if (position in 0 until all.lastIndex) menu.add(R.string.move_down).setOnMenuItemClickListener { move(site, 1); true }
+        }
+
+        private fun editGroup(site: Site) {
+            val field = EditText(activity).apply {
+                hint = activity.getString(R.string.group_name_hint)
+                setSingleLine(true)
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+                filters = arrayOf(InputFilter.LengthFilter(Site.MAX_GROUP))
+                setText(site.group.orEmpty())
+                setSelection(text.length)
+                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            }
+            val box = showSecondary(AlertDialog.Builder(activity)
+                .setTitle(R.string.change_group)
+                .setView(field)
+                .setPositiveButton(R.string.save, null)
+                .setNegativeButton(R.string.cancel, null))
+            box.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val before = prefs.sites
+                val latest = before.firstOrNull { it.id == site.id } ?: run { box.dismiss(); refresh(); return@setOnClickListener }
+                val cleaned = Site.cleanGroup(field.text.toString())
+                val canonical = SiteList.groupNames(before).firstOrNull { it.equals(cleaned, ignoreCase = true) } ?: cleaned
+                val after = SiteList.put(before, latest.copy(group = canonical))
+                val limit = SiteFile.changeLimit(before, after)
+                if (limit != null) {
+                    field.error = activity.getString(limit.messageRes())
+                } else {
+                    prefs.sites = after
+                    box.dismiss()
+                    refresh()
+                }
+            }
+        }
+
         private fun move(site: Site, by: Int) {
-            sites = SiteList.move(prefs.sites, site.id, by)
-            prefs.sites = sites
-            notifyDataSetChanged()
+            if (!canReorder) return
+            val before = prefs.sites
+            val after = SiteList.move(before, site.id, by)
+            saveOrder(before, after, site.id)
+        }
+
+        private fun saveOrder(before: List<Site>, after: List<Site>, id: String) {
+            if (before == after) return
+            prefs.sites = after // Order alone cannot increase list size, change ids, or change credentials.
+            refresh()
+            val position = after.indexOfFirst { it.id == id }
+            if (position >= 0) {
+                list.announceForAccessibility(activity.getString(R.string.site_order_changed, after[position].name, position + 1))
+            }
+        }
+
+        private fun startDrag(handle: View, row: View, site: Site): Boolean {
+            if (!canReorder || drag != null) return false
+            val order = prefs.sites.map { it.id }
+            if (order != all.map { it.id } || site.id !in order) return false
+            val token = Drag(site.id, order)
+            drag = token
+            // No address/name in the drag payload, no DRAG_FLAG_GLOBAL or URI grants.
+            val started = handle.startDragAndDrop(ClipData.newPlainText("", ""), View.DragShadowBuilder(row), token, 0)
+            if (!started) endDrag()
+            return started
+        }
+
+        private fun onDrag(event: DragEvent): Boolean {
+            val token = drag ?: return false
+            if (event.localState !== token || !canReorder) return false
+            when (event.action) {
+                DragEvent.ACTION_DRAG_STARTED -> return true
+                DragEvent.ACTION_DRAG_LOCATION -> {
+                    dragX = event.x
+                    dragY = event.y
+                    markTarget()
+                    val band = minOf(48 * dp, list.height / 4f)
+                    val direction = when {
+                        dragY < band -> -1
+                        dragY > list.height - band -> 1
+                        else -> 0
+                    }
+                    if (direction != edge) {
+                        list.removeCallbacks(edgeScroll)
+                        edge = direction
+                        if (edge != 0) list.post(edgeScroll)
+                    }
+                }
+                DragEvent.ACTION_DROP -> {
+                    dragX = event.x
+                    dragY = event.y
+                    markTarget()
+                    val target = targetId
+                    val before = prefs.sites
+                    endDrag()
+                    if (target != null && before.map { it.id } == token.oldOrder) {
+                        val after = SiteList.moveTo(before, token.id, target)
+                        saveOrder(before, after, token.id)
+                        return true
+                    }
+                    return false
+                }
+                DragEvent.ACTION_DRAG_EXITED -> {
+                    list.removeCallbacks(edgeScroll)
+                    edge = 0
+                    highlight(null)
+                }
+                DragEvent.ACTION_DRAG_ENDED -> endDrag()
+            }
+            return true
+        }
+
+        private fun markTarget() {
+            val position = list.pointToPosition(dragX.toInt(), dragY.toInt())
+            highlight(sites.getOrNull(position)?.id)
+        }
+
+        private fun highlight(id: String?) {
+            if (targetId == id) return
+            targetId = id
+            for (i in 0 until list.childCount) {
+                list.getChildAt(i)?.isActivated = sites.getOrNull(list.firstVisiblePosition + i)?.id == id
+            }
+        }
+
+        fun endDrag() {
+            list.removeCallbacks(edgeScroll)
+            edge = 0
+            drag = null
+            highlight(null)
         }
     }
+
 }
 
 /** Changing the list, with everything that hangs on it. Used by the list, the edit screen and import. */

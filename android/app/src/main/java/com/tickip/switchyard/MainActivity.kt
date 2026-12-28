@@ -381,7 +381,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
             tab.problem is Problem.Unreachable -> tab.reload()
         }
         render()
-        prompter.showNext(tab)
+        askLogin(tab)
     }
 
     /** Unloads a site but remembers where it was. */
@@ -681,7 +681,9 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     }
 
     override fun askLogin(tab: SiteTab) {
-        if (shown === tab && tab.isCurrent() && !fullscreen.isShowing && !links.isUp && !pageTools.isMenuUp && positionDialog?.isShowing != true) prompter.showNext(tab)
+        // Site-list filters and nested dialogs must not be displaced by an HTTP login.
+        // onWindowFocusChanged and pickerClosed resume queued prompts after dismissal.
+        if (canAsk(tab)) prompter.showNext(tab)
     }
 
     override fun askDownload(tab: SiteTab) {
@@ -759,6 +761,13 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     }
 
     // ── SitePicker.Actions ───────────────────────────────────────────
+
+    override fun pickerClosed() {
+        // Dismissal can precede window-focus restoration; the focus callback retries if so.
+        window.decorView.post {
+            if (onScreen && hasWindowFocus()) shown?.let { tab -> askLogin(tab); askDownload(tab) }
+        }
+    }
 
     override fun pick(site: Site) = open(site)
 

@@ -4,6 +4,7 @@
     android:layout_height="wrap_content"
     android:descendantFocusability="afterDescendants"
     android:gravity="center_vertical"
+    android:background="?android:attr/activatedBackgroundIndicator"
     android:minHeight="64dp"
     android:orientation="horizontal"
     android:paddingStart="16dp"
@@ -60,6 +61,14 @@
                 android:visibility="gone" />
 
             <TextView
+                android:id="@+id/site_group"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/text_dim"
+                android:textSize="13sp"
+                android:visibility="gone" />
+
+            <TextView
                 android:id="@+id/address"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -69,6 +78,15 @@
                 android:textSize="13sp" />
         </LinearLayout>
     </LinearLayout>
+
+    <ImageButton
+        android:id="@+id/drag_site"
+        style="@android:style/Widget.Material.Button.Borderless"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:contentDescription="@string/move_site"
+        android:focusable="true"
+        android:src="@drawable/ic_drag" />
 
     <ImageButton
         android:id="@+id/more"

@@ -28,6 +28,8 @@ data class Site(
     /** Tell this site the app name and version. Off until chosen on this phone; never exported. */
     val identifyApp: Boolean = false,
     val display: SiteDisplay = SiteDisplay(),
+    /** Optional local list group; travels with a complete backup, never a sanitized share. */
+    val group: String? = null,
 ) {
     /** Nothing is loaded from it or sent to it until the user has accepted that. */
     val needsHttpYes: Boolean get() = !httpAccepted && !Address.isHttps(url) && !PrivateHost.isIn(url)
@@ -50,6 +52,7 @@ data class Site(
 
     companion object {
         const val MAX_NAME = 60
+        const val MAX_GROUP = 40
 
         /** Icon colours, all dark enough for a white letter. */
         val COLORS = intArrayOf(
@@ -59,6 +62,9 @@ data class Site(
 
         fun cleanName(input: String): String =
             input.map { if (it.isISOControl()) ' ' else it }.joinToString("").trim().replace(Regex(" {2,}"), " ").take(MAX_NAME).trim()
+        fun cleanGroup(input: String?): String? = input?.map {
+            if (it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt()) ' ' else it
+        }?.joinToString("")?.trim()?.replace(Regex(" {2,}"), " ")?.take(MAX_GROUP)?.trim()?.ifEmpty { null }
     }
 }
 
@@ -73,6 +79,29 @@ object SiteList {
         if (sites.any { it.id == site.id }) sites.map { if (it.id == site.id) site else it } else sites + site
 
     fun remove(sites: List<Site>, id: String): List<Site> = sites.filterNot { it.id == id }
+
+    /** All groups in their first appearance order; differing capitalization is one group. */
+    fun groupNames(sites: List<Site>): List<String> =
+        sites.mapNotNull { it.group }.distinctBy { it.lowercase(java.util.Locale.ROOT) }
+
+    /** The full list is never regrouped or reordered by a view. Null = all, empty = ungrouped. */
+    fun visible(sites: List<Site>, query: String, group: String?): List<Site> {
+        val search = query.trim()
+        return sites.filter { site ->
+            (group == null || (site.group ?: "").equals(group, ignoreCase = true)) &&
+                (search.isEmpty() || site.name.contains(search, ignoreCase = true) ||
+                    site.url.contains(search, ignoreCase = true) ||
+                    (site.group ?: "").contains(search, ignoreCase = true))
+        }
+    }
+
+    /** A drop places the moved item at the target's former position, preserving all other order. */
+    fun moveTo(sites: List<Site>, id: String, targetId: String): List<Site> {
+        val from = sites.indexOfFirst { it.id == id }
+        val to = sites.indexOfFirst { it.id == targetId }
+        if (from < 0 || to < 0 || from == to) return sites
+        return sites.toMutableList().apply { add(to, removeAt(from)) }
+    }
 
     /** Moves an entry up (-1) or down (+1); unchanged at either end. */
     fun move(sites: List<Site>, id: String, by: Int): List<Site> {
