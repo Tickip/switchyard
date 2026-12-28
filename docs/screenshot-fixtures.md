@@ -1,12 +1,12 @@
 # README screenshot capture plan
 
-Status: **planned, not captured**. The README intentionally has no image placeholders or fabricated screenshots. Only add genuine, reviewed captures of the current Android app. Screenshots can be reused for store listing review only if that build is actually tested and eligibility/metadata requirements are met.
+Status: **opt-in hosted capture implemented, not captured or visually reviewed**. The README intentionally has no image placeholders or fabricated screenshots. Only add genuine, reviewed captures of the current Android app. Screenshots can be reused for store listing review only if that build is actually tested and eligibility/metadata requirements are met.
 
 ## Dedicated fixture and safety rules
 
 Use a fresh, disposable Android 35 emulator with a supported, multi-profile Android System WebView and the exact candidate debug build. Do not use a personal phone or reuse a device with saved sites, browser accounts, credentials, photos or notifications. Record the commit, build variant, Android/WebView versions, screen size and theme in a local capture record. Do not publish this record if it contains identifying device details.
 
-Provide eight tiny HTML/CSS-only pages on a host loopback HTTP server, each bound to 127.0.0.1 on its own port. These are illustrative local demo dashboards, not real services. They must contain no third-party resources, trackers, remote requests, cookies/credentials, links to real services, or real IP/hostname data. Use only the generated placeholder values below. On the dedicated emulator, use explicit emulator-scoped ADB reverse mappings to reach each loopback service; do not expose a server to the LAN. No emulator/device/network setup or screenshot capture has been performed in this worktree.
+The opt-in instrumentation class provides eight tiny HTML/CSS-only pages directly on emulator loopback, each bound to 127.0.0.1 on its own port. These are illustrative local demo dashboards, not real services. They must contain no third-party resources, trackers, remote requests, cookies/credentials, links to real services, or real IP/hostname data. Use only the generated placeholder values below. The fixture servers run inside the disposable emulator test process, so there is no host server, LAN bind or ADB reverse mapping. No emulator/device/network setup or actual screenshot capture has been performed in this worktree.
 
 | Name in Switchyard | Exact saved address | Group | Visible dummy page |
 | --- | --- | --- | --- |
@@ -39,4 +39,12 @@ If a particular feature/layout cannot be demonstrated honestly on the tested bui
 
 Once captures have been verified, add only the strongest two or three near the README introduction (with concise descriptive alt text and linked full-size images); larger or additional screenshots can go in a linked gallery. Confirm that relative links resolve in the GitHub README. For accessibility, do not make screenshots the only instructions. For any F-Droid reuse, repeat with the genuine store variant and verify its own metadata and dimensions.
 
-After capture, remove only mappings you created on the identified disposable emulator, stop the loopback fixture, and discard the dedicated demo instance. Do not touch any other device/session.
+After capture the fixture servers close and the hosted emulator is discarded. The capture script refuses any environment other than a trusted main push on GitHub Actions for this repository with exactly one API 35 emulator.
+
+## One-time hosted capture and review
+
+The existing Android CI workflow always runs its normal build, unit tests, lint and connected tests first. A deliberately approved main commit with the literal marker [capture-readme-screenshots] in its commit message opts into the capture script after the normal smoke test succeeds. Pull requests, other refs and ordinary pushes do not capture or upload. There is no separate workflow and no new write permission. Do not run the script on a local workstation or personal device.
+
+The script turns off the emulator network, not the runner network; it refuses non-loopback routes and the instrumentation additionally refuses any active Android network or non-loopback interface address before each screenshot. It uses the same existing debug APKs, freshly clears the disposable application, sets 1080 x 2400 portrait dimensions and normal font scale, and uses the actual native add/edit/group/list/menu controls. It does not modify production app behavior or use real logins. If offline status, the actual demo app state, theme, dimensions or the test result cannot be verified, no artifact is uploaded.
+
+The exact five PNGs and a small manifest (commit, APK SHA-256, debug variant, SDK/WebView versions, dimensions and per-image SHA-256/theme) are the only artifact paths. GitHub upload-artifact is pinned to the official v7.0.1 immutable commit 043fb46d1a93c77aae656e7c1c64a875d1fc6a0a ([release](https://github.com/actions/upload-artifact/releases/tag/v7.0.1), [action definition](https://github.com/actions/upload-artifact/blob/043fb46d1a93c77aae656e7c1c64a875d1fc6a0a/action.yml)); retention is three days. No screenshot artifact is exported on failure. Download only the expected named artifact from the successful exact main commit and verify the manifest, archive allowlist and file hashes before viewing every image. If a screen is not useful, accurately rendered or wholly synthetic, discard it. Only after visual review may actual PNGs be added to the README. The marker must not be added to ordinary commits.

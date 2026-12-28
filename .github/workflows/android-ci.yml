@@ -55,6 +55,8 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Exercise Switchyard on a clean emulator
+        env:
+          CAPTURE_README: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[capture-readme-screenshots]') }}
         uses: reactivecircus/android-emulator-runner@e89f39f1abbbd05b1113a29cf4db69e7540cae5a # v2.37.0
         with:
           api-level: 35
@@ -63,4 +65,20 @@ jobs:
           disable-animations: true
           disable-spellchecker: true
           working-directory: android
-          script: ./gradlew --no-daemon connectedDebugAndroidTest
+          # One shell command preserves the mandatory smoke-test gate.
+          script: ./gradlew --no-daemon connectedDebugAndroidTest && if [ "$CAPTURE_README" = true ]; then ../tools/capture-readme.sh; fi
+      - name: Retain reviewed-candidate synthetic screenshots
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[capture-readme-screenshots]')
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: readme-synthetic-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            readme-capture-output/home-dashboard-light.png
+            readme-capture-output/site-switcher-dark.png
+            readme-capture-output/site-search-dark.png
+            readme-capture-output/page-tools-light.png
+            readme-capture-output/edit-site-light.png
+            readme-capture-output/manifest.json
+          if-no-files-found: error
+          retention-days: 3
+          include-hidden-files: false
