@@ -211,9 +211,11 @@ only when you allow it for that site.
   in the exported list. Home addresses don't get this warning; use them only on a
   network you trust. The app goes by the address as written, so a home device behind an
   ordinary name counts as on the internet.
-- A site with a certificate the phone doesn't trust is blocked. If you made
-  the certificate yourself, install it in the phone's security settings; the
-  app accepts those.
+- A site with an untrusted, expired or mismatched HTTPS certificate is blocked.
+  Switchyard uses the Android system and user CA trust stores; only install a
+  CA you independently control or trust. See the [self-hosted HTTPS certificate
+  guide](https-certificates.md). Client-certificate (mTLS) authentication is
+  not supported; the implementation remains pending.
 - **Separate storage.** Each site has its own WebView profile: cookies,
   databases, cache and service workers. Entries with the same scheme, host and
   port are one website and share one. Deleting a site, or moving it to another

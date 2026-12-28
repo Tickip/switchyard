@@ -137,6 +137,14 @@ warnings and review addresses before sharing them.
 
 [Full security behavior and known limitations](docs/usage-and-security.md#security-notes).
 
+### What about HTTPS certificates for my own devices?
+
+Switchyard blocks untrusted, expired or mismatched HTTPS certificates. It uses
+Android's system and user CA trust stores; only add a CA you independently
+control or trust. [Self-hosted HTTPS certificate setup](docs/https-certificates.md)
+explains safe trust configuration. Client-certificate (mTLS) authentication is
+not supported in Switchyard; that feature remains pending.
+
 ### How do I move to a new phone, or share my list?
 
 In **Settings**, save the list to a private file and import it on the new
