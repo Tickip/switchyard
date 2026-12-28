@@ -235,17 +235,46 @@ class SiteFlowsTest {
         return answer
     }
 
-    /** A committed system Back goes through the live WebView history exactly once. */
-    private fun checkHistoryBack() {
+    /**
+     * A real user-tapped, same-origin loopback page creates a browser history
+     * entry. Chromium can skip script-created history entries without user
+     * activation, and WebView.getUrl may lag same-document changes; neither
+     * is needed to test native modal ownership and ordinary committed Back.
+     */
+    private fun checkHistoryBack(server: FixtureServer) {
         val before = requireNotNull(themeSnapshot())
-        assertEquals("\"#edge-back-fixture\"", evaluate(before.web,
-            "history.pushState(null,'','#edge-back-fixture');location.hash;"))
-        eventually("Fixture history entry was not recorded") {
-            var ready = false
-            instrumentation.runOnMainSync { ready = before.web.canGoBack() &&
-                before.web.url?.endsWith("#edge-back-fixture") == true }
-            ready
+        val start = server.url
+        val target = start + "edge-back-fixture"
+        val initialRequests = server.requests.count { it.path == "/edge-back-fixture" }
+        fun waitPage(phase: String, expectedUrl: String, expectedPath: String, title: String, requireBack: Boolean) {
+            val deadline = SystemClock.elapsedRealtime() + timeout
+            var sameOwner = false
+            var exactAddress = false
+            var historyReady = false
+            var domReady = false
+            var focusReady = false
+            while (SystemClock.elapsedRealtime() < deadline) {
+                val snapshot = themeSnapshot()
+                sameOwner = snapshot != null && snapshot.activity === before.activity && snapshot.web === before.web
+                instrumentation.runOnMainSync {
+                    exactAddress = sameOwner && before.web.url == expectedUrl
+                    historyReady = sameOwner && before.web.canGoBack()
+                    focusReady = sameOwner && before.activity.hasWindowFocus()
+                }
+                domReady = sameOwner && evaluate(before.web,
+                    "document.readyState === 'complete' && location.pathname === '$expectedPath' && document.title === '$title'") == "true"
+                if (sameOwner && exactAddress && domReady && focusReady && (!requireBack || historyReady)) return
+                SystemClock.sleep(100)
+            }
+            error("History fixture $phase not ready: sameOwner=$sameOwner exactAddress=$exactAddress " +
+                "canGoBack=$historyReady domReady=$domReady focused=$focusReady")
         }
+        waitPage("home before link", start, "/", "Home A", false)
+        text("Open Back fixture").click()
+        eventually("History fixture GET did not reach local server") {
+            server.requests.count { it.path == "/edge-back-fixture" } > initialRequests
+        }
+        waitPage("destination before modal", target, "/edge-back-fixture", "Back fixture A", true)
         // A competing native modal must own its Back, not the WebView.
         res("switch_button").click()
         res("site_list")
@@ -255,16 +284,10 @@ class SiteFlowsTest {
             instrumentation.runOnMainSync { focused = before.activity.hasWindowFocus() }
             focused && device.findObject(By.res(pkg, "site_list")) == null
         }
-        val afterDialog = requireNotNull(themeSnapshot())
-        assertSame(before.activity, afterDialog.activity)
-        assertSame(before.web, afterDialog.web)
-        assertEquals("\"#edge-back-fixture\"", evaluate(afterDialog.web, "location.hash"))
+        // Both the actual page and its history entry must survive the modal.
+        waitPage("destination after modal Back", target, "/edge-back-fixture", "Back fixture A", true)
         device.pressBack()
-        eventually("System Back did not return to the original live document") {
-            val after = themeSnapshot()
-            after != null && after.activity === before.activity && after.web === before.web &&
-                evaluate(before.web, "location.hash") == "\"\""
-        }
+        waitPage("home after detail Back", start, "/", "Home A", false)
     }
 
     private fun checkThemeContinuity(server: FixtureServer) {
@@ -334,7 +357,7 @@ class SiteFlowsTest {
                     text("Home A")
                     eventually("First site loaded") { a.requests.any { it.path == "/" } }
                     checkEdgeInsets()
-                    checkHistoryBack()
+                    checkHistoryBack(a)
                     checkThemeContinuity(a)
                     checkEdgeInsets()
 
@@ -520,8 +543,9 @@ class SiteFlowsTest {
             val body = when (path) {
                 "/" -> {
                     extra += "Set-Cookie: session=$site; Path=/"
-                    page("Home $site", "<a href='/auth'>Open login fixture</a>")
+                    page("Home $site", "<a href='/auth'>Open login fixture</a><br><a href='/edge-back-fixture'>Open Back fixture</a>")
                 }
+                "/edge-back-fixture" -> page("Back fixture $site", "Local history destination")
                 "/shared" -> page("Shared page $site", "<a href='/auth'>Open login fixture</a>")
                 "/auth" -> if (request.authorization == authValue) {
                     page("Authenticated $site", """<a href='/file'>Download fixture</a>
