@@ -155,7 +155,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     private val freshNavigation = DeferredNavigation()
     private val downloadMethods = DownloadMethodEvidence(SystemClock::elapsedRealtime)
 
-    internal fun takeDownloadGet(proof: ObservedHttpGet): Boolean = isCurrent() && downloadMethods.take(proof)
+    internal fun takeDownloadGet(proof: ObservedHttpGet): Boolean = healthyDownloadDocument() && downloadMethods.take(proof)
 
     private fun expectDownloadRequest(url: String, method: String) {
         downloadMethods.expect(url, method)
@@ -204,7 +204,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         cancelPageExport?.invoke()
     }
 
-    private fun healthyExportDocument() = isCurrent() && problem == null &&
+    private fun healthyDownloadDocument() = isCurrent() && problem == null &&
         Address.sameOrigin(web.url, site.url) && web.visibility == View.VISIBLE && host.pageExportVisible(this)
 
     /** Main thread: reject callbacks from a closed or superseded profile. */
@@ -477,7 +477,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
                 if (event.keyCode in enterKeys) {
                     val now = SystemClock.elapsedRealtime()
                     downloads.onTap(now)
-                    if (healthyExportDocument() && host.canAsk(this)) exportTapAt = now
+                    if (healthyDownloadDocument() && host.canAsk(this)) exportTapAt = now
                 }
                 if (event.repeatCount == 0 && (event.keyCode in enterKeys || event.keyCode == KeyEvent.KEYCODE_SPACE)) {
                     fullscreenInput()
@@ -520,7 +520,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
                 MotionEvent.ACTION_UP -> if (isTap) {
                     val now = SystemClock.elapsedRealtime()
                     downloads.onTap(now)
-                    if (healthyExportDocument() && host.canAsk(this)) exportTapAt = now
+                    if (healthyDownloadDocument() && host.canAsk(this)) exportTapAt = now
                 }
                 MotionEvent.ACTION_CANCEL -> fullscreenActivation.clearInput()
                 // Two fingers zoom; they never refresh or grant a fullscreen takeover.
@@ -546,6 +546,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
             // Frames inside the page load what they like, but don't open apps.
             if (!request.isForMainFrame) return Address.parse(url) == null && uri.scheme !in setOf("about", "data", "blob")
             downloadMethods.invalidate()
+            if (request.isRedirect) downloadMethods.reject(url, request.method)
             contextEpoch.invalidate()
             invalidatePageExport()
             fullscreenActivation.clear()
@@ -571,17 +572,20 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             val url = request.url.toString()
             blocked(request)?.let {
-                if (request.isForMainFrame) downloadMethods.invalidate()
+                if (request.isForMainFrame) downloadMethods.reject(url, request.method)
                 return it
             }
             // shouldOverrideUrlLoading isn't invoked for every navigation (e.g. POST).
             if (request.isForMainFrame && BrowserOpening.googleSignIn(url)) {
-                downloadMethods.invalidate()
+                downloadMethods.reject(url, request.method)
                 activity.runOnUiThread { if (!closed) blockedSignIn(url) }
                 return Profiles.blockedResponse()
             }
             ports.onRequest(url, newPage = request.isForMainFrame)
-            if (request.isForMainFrame) downloadMethods.observe(url, request.method)
+            if (request.isForMainFrame) {
+                if (request.isRedirect) downloadMethods.reject(url, request.method)
+                else downloadMethods.observe(url, request.method)
+            }
             if (request.isForMainFrame) activity.runOnUiThread {
                 if (!closed) {
                     contextEpoch.invalidate()
@@ -827,7 +831,8 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
                 dataOffer(url, source, name, kind, own)
             }
             at != null -> {
-                val proof = if (source === web) downloadMethods.claim(url) else null
+                val proof = if (source === web && problem == null && Address.sameOrigin(web.url, site.url))
+                    downloadMethods.claim(url) else null
                 if (proof == null) {
                     downloads.onNewPage()
                     host.pageExportFailed(this, R.string.download_method_unknown)
@@ -837,8 +842,8 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
                 val revision = site
                 var reported = false
                 fun current(): Boolean {
-                    val valid = isCurrent() && SiteStorage.sameRevision(prefs.site(revision.id), revision) &&
-                        downloadMethods.current(proof)
+                    val valid = healthyDownloadDocument() && source === web &&
+                        SiteStorage.sameRevision(prefs.site(revision.id), revision) && downloadMethods.current(proof)
                     if (!valid && !reported && isCurrent()) {
                         reported = true
                         host.pageExportFailed(this, R.string.download_method_unknown)
@@ -855,8 +860,8 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         val visibleConsent = if (generated) {
             val tapped = exportTapAt?.let { now - it in 0L..DownloadGate.TAP_MS } == true
             exportTapAt = null
-            tapped && healthyExportDocument() && host.canAsk(this)
-        } else host.isShown(this)
+            tapped && healthyDownloadDocument() && host.canAsk(this)
+        } else healthyDownloadDocument() && host.canAsk(this)
         when (downloads.decide(file, file.installable, visibleConsent, now)) {
             DownloadGate.Decision.START -> { file.prepare(); file.start() }
             DownloadGate.Decision.ASK -> { file.prepare(); host.askDownload(this) }
@@ -915,7 +920,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         fun start() {
             val data = payload
             end(false)
-            if (data == null || !healthyExportDocument() || web.url != page || exportEpoch != generation ||
+            if (data == null || !healthyDownloadDocument() || web.url != page || exportEpoch != generation ||
                 SystemClock.elapsedRealtime() >= deadline) {
                 report(failure)
             } else if (!PageExport.validData(data) ||
@@ -1051,7 +1056,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         }
         fun start() {
             if (state.approved) return
-            if (!healthyExportDocument()) { terminal(R.string.download_blob_changed); report(failure); return }
+            if (!healthyDownloadDocument()) { terminal(R.string.download_blob_changed); report(failure); return }
             if (!state.approve()) { report(failure); return }
             if (check()) {
                 host.pageExportProgress(this, active = true)

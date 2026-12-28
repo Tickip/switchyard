@@ -320,7 +320,11 @@ only when you allow it for that site.
   duplicated, changed, expired or ambiguous observations are refused; form POST
   bodies and unobserved redirect targets are never guessed or reconstructed.
   In those cases, use the explicitly confirmed saved-site browser action.
-  Verification is conservative and some ordinary links may require a browser.
+  Because callbacks lack a request ID, past main-frame URL fingerprints
+  remain in a bounded, non-persistent history for that WebView. The same
+  address cannot be repeated using old evidence; after a non-GET request or
+  history overflow, HTTP replay stops for that WebView. Verification is
+  conservative, and ordinary links may require a browser.
 - **Downloads a site starts by itself** ask first, with the file's name, its size when
   known, and the address it comes from. A tap on the page is good for one download in
   the next 10 seconds; any other asks, and so does one from a site that isn't on screen,

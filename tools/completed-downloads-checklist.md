@@ -35,8 +35,9 @@ authorized test emulator or phone with fictional loopback fixtures only.
 - The local smoke fixture includes a normal GET attachment and a POST
   form attachment. GET must still save exact bytes under the correct profile;
   POST must show the browser fallback, with no speculative GET or saved file.
-  Also exercise mixed method/redirect/expired evidence; an unobserved final
-  URL must not be fetched. If callback ordering cannot establish unambiguous
+  Also exercise mixed method/redirect/expired evidence, old POST then fresh
+  same-URL GET, and repeated same URL; an unobserved final URL must not be
+  fetched. Non-GET or history overflow disables HTTP replay for that WebView. If callback ordering cannot establish unambiguous
   GET evidence on a device, fail closed and note the compatibility limit.
 - Existing per-site cookie/auth isolation and picture-share context checks
   remain required. Background persistence and retry are not implemented here.
