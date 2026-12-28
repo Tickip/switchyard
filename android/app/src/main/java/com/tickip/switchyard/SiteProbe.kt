@@ -41,6 +41,7 @@ class SiteProbe(
     private val login: (LoginScope) -> SavedLogin?,
     private val timeoutMs: Int = 8_000,
     private val totalMs: Long = 40_000,
+    private val identifiedSites: Set<String> = emptySet(),
 ) {
     /** A printer to ask: the login it turned down before, and the job whose file name is known. */
     class PrinterJob(val refused: String?, val namedJob: Long?)
@@ -49,10 +50,10 @@ class SiteProbe(
 
     /** Tries all of [sites] (id to address); each gets an answer within [totalMs] or counts as silent. */
     fun all(sites: Map<String, String>, printers: Map<String, PrinterJob> = emptyMap()): Map<String, Probe> =
-        each(sites) { id, url -> one(url, printers[id]) }.mapValues { it.value ?: Probe(Seen(Life.SILENT, null)) }
+        each(sites) { id, url -> one(url, printers[id], id in identifiedSites) }.mapValues { it.value ?: Probe(Seen(Life.SILENT, null)) }
 
     /** Asks each site (id to alerts address and key) for its own alerts; null for no answer. */
-    fun feeds(sites: Map<String, Pair<String, String>>): Map<String, FeedAnswer?> = each(sites) { _, (url, key) -> feed(url, key) }
+    fun feeds(sites: Map<String, Pair<String, String>>): Map<String, FeedAnswer?> = each(sites) { id, (url, key) -> feed(url, key, id in identifiedSites) }
 
     /** Several at a time; null for the ones that take too long. */
     private fun <A, B> each(sites: Map<String, A>, work: (String, A) -> B?): Map<String, B?> {
@@ -78,8 +79,8 @@ class SiteProbe(
     }
 
     /** The site's own alerts. No other trouble than the four answers it can give means anything. */
-    fun feed(url: String, key: String): FeedAnswer? = try {
-        val answer = get(url.substringBefore('#'), null, key)
+    fun feed(url: String, key: String, identify: Boolean = false): FeedAnswer? = try {
+        val answer = get(url.substringBefore('#'), null, key, identify = identify)
         when (answer.code) {
             200 -> answer.body?.let { Feed.read(it) } ?: FeedAnswer.NotFeed
             401 -> FeedAnswer.KeyRefused
@@ -93,15 +94,15 @@ class SiteProbe(
         null // Not passed on: its message could hold the key.
     }
 
-    fun one(url: String, printer: PrinterJob?): Probe {
+    fun one(url: String, printer: PrinterJob?, identify: Boolean = false): Probe {
         val at = Address.parse(url) ?: return Probe(Seen(Life.SILENT, null))
         val kind = kindOf(at.host)
         return try {
             if (printer == null) {
-                get(url.substringBefore('#'), null, wantBody = false)
+                get(url.substringBefore('#'), null, wantBody = false, identify = identify)
                 Probe(Seen(Life.ANSWERS, kind))
             } else {
-                Probe(Seen(Life.ANSWERS, kind), askPrinter(at, printer))
+                Probe(Seen(Life.ANSWERS, kind), askPrinter(at, printer, identify))
             }
         } catch (_: SSLException) {
             Probe(Seen(Life.UNSURE, kind))
@@ -119,11 +120,11 @@ class SiteProbe(
         null
     }
 
-    private fun askPrinter(at: Address.Parts, printer: PrinterJob): PrinterAnswer {
+    private fun askPrinter(at: Address.Parts, printer: PrinterJob, identify: Boolean): PrinterAnswer {
         /** The body if there is one, and what it means if that is no use. */
         fun ask(path: String): Pair<String?, PrinterAnswer> {
             val url = at.base + path
-            val first = get(url, null)
+            val first = get(url, null, identify = identify)
             if (first.code != 401) return first.body to PrinterAnswer.NotPrinter
             val challenge = HttpAuth.pick(HttpAuth.parse(first.headers.filterKeys { it.equals("WWW-Authenticate", true) }.values.flatten()))
             if (challenge?.scheme != "digest") return null to PrinterAnswer.NotPrinter
@@ -131,7 +132,7 @@ class SiteProbe(
             // Each try with a bad password could lock the account, so there is only ever one.
             if (saved.refused || saved.version == printer.refused) return null to PrinterAnswer.Refused(saved.version)
             val cnonce = UUID.randomUUID().toString().replace("-", "")
-            val second = get(url, HttpAuth.answer(challenge, saved.login, "GET", path, cnonce))
+            val second = get(url, HttpAuth.answer(challenge, saved.login, "GET", path, cnonce), identify = identify)
             return second.body to if (second.code == 401 || second.code == 403) PrinterAnswer.Refused(saved.version) else PrinterAnswer.NotPrinter
         }
 
@@ -147,14 +148,14 @@ class SiteProbe(
     }
 
     /** One request. The body is there only for a 200, when wanted, and when it isn't far too long. */
-    private fun get(url: String, authorization: String?, alertsKey: String? = null, wantBody: Boolean = true): Answer {
+    private fun get(url: String, authorization: String?, alertsKey: String? = null, wantBody: Boolean = true, identify: Boolean = false): Answer {
         val conn = URL(url).openConnection() as HttpURLConnection
         try {
             conn.instanceFollowRedirects = false
             conn.connectTimeout = timeoutMs
             conn.readTimeout = timeoutMs
             conn.useCaches = false
-            conn.setRequestProperty("User-Agent", userAgent)
+            if (identify) conn.setRequestProperty("User-Agent", userAgent)
             conn.setRequestProperty("Accept-Encoding", "identity")
             conn.setRequestProperty("Connection", "close")
             authorization?.let { conn.setRequestProperty("Authorization", it) }

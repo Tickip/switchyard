@@ -31,13 +31,15 @@ class SiteFileTest {
     }
 
     @Test fun whatASiteMayDoStaysOnThePhone() {
-        val may = c.copy(notes = NotePermission.ALLOWED, background = true, httpAccepted = true)
+        val may = c.copy(notes = NotePermission.ALLOWED, background = true, httpAccepted = true, identifyApp = true)
         assertEquals(listOf(may), SiteFile.decode(SiteFile.encode(listOf(may))))
         assertEquals(listOf(c.copy(id = "new-1")), (import(SiteFile.export(listOf(may))) as Parsed.Ok).sites)
         // A file can't grant it either, and bringing one in doesn't take away what the user chose.
-        val read = (file("""[{"address":"https://example.com/","notes":"ALLOWED","background":true,"httpAccepted":true}]""") as Parsed.Ok).sites.single()
+        val read = (file("""[{"address":"https://example.com/","notes":"ALLOWED","background":true,"httpAccepted":true,"identifyApp":true}]""") as Parsed.Ok).sites.single()
         assertEquals(NotePermission.ASK to false, read.notes to read.background)
         assertFalse(read.httpAccepted)
+        assertFalse(read.identifyApp)
+        assertFalse(SiteFile.export(listOf(may)).contains("identifyApp"))
         assertEquals(may, ImportPlan(listOf(may), listOf(c.copy(id = "x"))).replace().single())
     }
 

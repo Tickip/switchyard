@@ -43,7 +43,8 @@ no signing key, password or token is stored in it or its history.
 - **Save the list to a file** and bring it back, on this phone or another one.
   The file holds names, addresses and settings (alert switches too), never
   passwords or logins. What a site may do on this phone (notifications, running in
-  the background, plain `http://` on the internet) isn't in it either, so a file from somebody else can't grant that.
+  the background, plain `http://` on the internet, sending the app name) isn't in
+  it either, so a file from somebody else can't grant that.
   Switchyard opts out of Android cloud backups and device-to-device transfers
   of its app data. To move to a new phone, use **Settings → Save the list to a
   file** on the old phone, then **Settings → Bring in a list from a file** on
@@ -58,6 +59,20 @@ alerts on for (see [Alerts](#alerts)). Pages can't use the camera, microphone or
 location. They can show notifications only when you allow it for that site.
 
 ### Security notes
+
+- **Browser identity.** Sites use Android System WebView's normal user-agent by
+  default, including sites already in your list: Switchyard does not add its
+  own name or version. Sites can still learn what browser engine and Android
+  platform you use, as well as your IP address and other ordinary web signals.
+  If a site needs the app's name, choose **Tell the site it is Switchyard** in
+  **Edit site**: the WebView adds `SwitchyardApp/<version>`, and the app's
+  background alert checks send that marker instead of the platform HTTP
+  client's usual user-agent. WebView sets this per page container, not per
+  request, so other content loaded by an opted-in site may see it too. App-handled
+  downloads only add that marker on requests to the site's own origin.
+  The choice stays on this phone, is off for imported new sites, and is cleared
+  when the site's scheme, host or port changes. The separate update check still
+  identifies the app to GitHub.
 
 - An address typed without `http://` or `https://` gets `https://` when it is on the
   internet, and `http://` when it is private, because most home devices offer nothing

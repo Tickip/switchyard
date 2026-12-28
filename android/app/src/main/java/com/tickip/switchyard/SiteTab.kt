@@ -79,8 +79,10 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
 
     var site: Site = site
         set(value) {
+            val identityChanged = field.identifyApp != value.identifyApp
             field = value
             notes.update(value)
+            if (identityChanged) setIdentity(web)
         }
 
     /** With the site's own storage from the very first moment. */
@@ -285,6 +287,10 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
 
     fun noteSwiped(key: String) = notes.closed(key)
 
+    private fun setIdentity(view: WebView) {
+        view.settings.userAgentString = SiteIdentity.web(WebSettings.getDefaultUserAgent(activity), BuildConfig.VERSION_NAME, site.identifyApp)
+    }
+
     // ── WebView ──────────────────────────────────────────────────────
 
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
@@ -305,8 +311,9 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
             // Left on for files picked to upload; pages can't open content: addresses (see intercept).
             allowContentAccess = true
             setGeolocationEnabled(false)
-            userAgentString = "$userAgentString SwitchyardApp/${BuildConfig.VERSION_NAME}"
         }
+        // Keep the engine's normal browser identity unless the user opts in.
+        setIdentity(web)
         // The app's background until the page paints, so dark mode has no white flash.
         web.setBackgroundColor(activity.getColor(R.color.bg))
         web.webViewClient = Client()

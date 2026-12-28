@@ -25,6 +25,8 @@ data class Site(
     val background: Boolean = false,
     /** The user accepted that this site on the internet goes over plain http. Belongs to the origin, and is never exported. */
     val httpAccepted: Boolean = false,
+    /** Tell this site the app name and version. Off until chosen on this phone; never exported. */
+    val identifyApp: Boolean = false,
 ) {
     /** Nothing is loaded from it or sent to it until the user has accepted that. */
     val needsHttpYes: Boolean get() = !httpAccepted && !Address.isHttps(url) && !PrivateHost.isIn(url)
