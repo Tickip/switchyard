@@ -50,6 +50,9 @@ class PageTools(
     private var findPage: Page? = null
     private var printToken: Any? = null
     private var printPage: Page? = null
+    // Keep the actual adapter owner through onFinish even when navigation invalidates its data.
+    private var printOwner: SiteTab? = null
+    fun ownsPrint(tab: SiteTab): Boolean = printToken != null && printOwner === tab
     private var printAdapter: PrintDocumentAdapter? = null
 
     val isMenuUp: Boolean get() = menu?.isShowing == true
@@ -371,6 +374,7 @@ class PageTools(
         val token = Any()
         printToken = token
         printPage = page
+        printOwner = page.tab
         fun valid() = printPage == page && snapshot() == page
         try {
             val delegate = page.tab.web.createPrintDocumentAdapter(jobName)
@@ -397,7 +401,7 @@ class PageTools(
 
                 override fun onFinish() {
                     try { delegate.onFinish() } finally {
-                        if (printToken === token) { printToken = null; printPage = null; printAdapter = null }
+                        if (printToken === token) { printToken = null; printPage = null; printOwner = null; printAdapter = null }
                     }
                 }
             }
@@ -405,12 +409,14 @@ class PageTools(
             if (manager.print(jobName, adapter, PrintAttributes.Builder().build()) == null) {
                 printToken = null
                 printPage = null
+                printOwner = null
                 printAdapter = null
                 say(R.string.page_print_failed)
             }
         } catch (_: RuntimeException) {
             printToken = null
             printPage = null
+            printOwner = null
             printAdapter = null
             say(R.string.page_print_failed)
         }

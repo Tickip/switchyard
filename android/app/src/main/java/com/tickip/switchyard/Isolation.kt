@@ -105,6 +105,9 @@ internal class FileChooserGate<Owner : Any, Value : Any>(awaiting: Boolean = fal
         return true
     }
 
+    /** Pending result owner, not a tombstone after invalidation. */
+    fun owns(owner: Owner): Boolean = pending?.owner === owner
+
     /** Only this owner is being invalidated; a different owner's chooser is untouched. */
     fun cancel(owner: Owner) {
         if (pending?.owner === owner) cancelAll()
@@ -287,6 +290,9 @@ class SavedPages<T> {
     fun take(site: Site): T? = byId.remove(site.id)?.takeIf { it.storage == site.storage && it.url == site.url }?.state
 
     fun remove(id: String) { byId.remove(id) }
+
+    /** Optional in-memory history can be large; the validated last address survives separately. */
+    fun clear() = byId.clear()
 
     fun keepOnly(sites: List<Site>) { byId.keys.retainAll(sites.map { it.id }.toSet()) }
 }

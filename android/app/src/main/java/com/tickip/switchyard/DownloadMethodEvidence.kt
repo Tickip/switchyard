@@ -160,6 +160,13 @@ internal class DownloadMethodEvidence(private val now: () -> Long) {
         if (attempt?.let { now() >= it.expires } == true) invalidate()
     }
 
+    /** Keep an in-flight, bounded request proof out of idle cache eviction. */
+    @Synchronized
+    fun hasPending(): Boolean {
+        expire()
+        return attempt != null
+    }
+
     @Synchronized
     fun claim(url: String): ObservedHttpGet? {
         expire()

@@ -73,12 +73,15 @@ class IsolationTest {
         val unrelated = Any()
         val received = mutableListOf<String?>()
         assertTrue(gate.begin(owner, { true }) { received += it })
+        assertTrue(gate.owns(owner))
+        assertFalse(gate.owns(unrelated))
         gate.cancel(unrelated)
         assertTrue(gate.awaitingResult)
         assertFalse(gate.begin(unrelated, { true }) { throw AssertionError("must not replace original chooser") })
         gate.complete { "picked" }
         assertEquals(listOf("picked"), received)
         assertFalse(gate.awaitingResult)
+        assertFalse(gate.owns(owner))
     }
 
     @Test fun invalidatedChooserKeepsTombstoneUntilDelayedResult() {
@@ -90,6 +93,7 @@ class IsolationTest {
         gate.cancel(old)
         assertEquals(listOf<String?>(null), received)
         assertTrue(gate.awaitingResult)
+        assertFalse(gate.owns(old)) // The stale result tombstone holds no WebView owner.
         assertFalse(gate.begin(new, { true }) { throw AssertionError("must not receive old result") })
         gate.complete { throw AssertionError("must not read stale intent") }
         assertFalse(gate.awaitingResult)
@@ -220,6 +224,20 @@ class IsolationTest {
         pages.put(site, "here")
         pages.keepOnly(listOf(b))
         assertNull(pages.take(site))
+    }
+
+    @Test fun memoryPressureCanForgetOptionalHistoryWithoutChangingStorageIdentity() {
+        val pages = SavedPages<String>()
+        val site = a.copy(storage = "a")
+        val other = b.copy(storage = "b")
+        pages.put(site, "history a")
+        pages.put(other, "history b")
+        pages.clear()
+        assertNull(pages.take(site))
+        assertNull(pages.take(other))
+        assertEquals(listOf(site, other), SiteStorage.assign(listOf(site, other), listOf(site, other)) {
+            error("Memory trim must not allocate a replacement profile")
+        })
     }
 
     @Test fun clearingOneProfileKeepsEntriesAndOtherOriginsIntact() {

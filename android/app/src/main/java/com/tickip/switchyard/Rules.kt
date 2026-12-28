@@ -82,10 +82,19 @@ class RecentSites(private val max: Int, private val keep: (String) -> Boolean = 
 
     /** Marks [id] as just used and returns the ones that no longer fit. */
     fun use(id: String): List<String> {
-        ids.remove(id)
-        ids.add(0, id)
+        mark(id)
         return trimTo(max)
     }
+
+    /** Track a live tab before planning eviction, without changing ownership. */
+    fun mark(id: String) {
+        ids.remove(id)
+        ids.add(0, id)
+    }
+
+    /** Oldest eligible first; the caller revalidates before actually removing each tab. */
+    fun candidates(count: Int): List<String> =
+        ids.filterNot(keep).drop(count.coerceAtLeast(0)).asReversed()
 
     fun remove(id: String) { ids.remove(id) }
 
@@ -98,10 +107,17 @@ class RecentSites(private val max: Int, private val keep: (String) -> Boolean = 
 }
 
 object MemoryRule {
+    /** A protected tab can temporarily exceed the cache cap; don't cancel user work to trim memory. */
+    fun keepTab(current: Boolean, background: Boolean, foregroundNotes: Boolean,
+                pendingInteraction: Boolean, chooser: Boolean, printing: Boolean,
+                downloadsActive: Boolean, pendingSelection: Boolean): Boolean =
+        current || background || foregroundNotes || pendingInteraction || chooser ||
+            printing || downloadsActive || pendingSelection
+
     /**
      * Whether Android's memory notice is a reason to drop the sites in the background.
      * Newer versions send "background" (40) each time the app is left, so that one only
-     * counts when the phone is really short; "hidden" (20) never does.
+     * counts when the phone is really short; "hidden" (20) alone does not signal pressure.
      */
     fun shouldDrop(level: Int, phoneIsShort: Boolean): Boolean = when {
         level >= 60 -> true

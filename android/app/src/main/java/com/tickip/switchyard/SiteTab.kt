@@ -195,6 +195,11 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     private var dropPageExport: (() -> Unit)? = null
 
     fun cancelGeneratedExport() { dropPageExport?.invoke() }
+
+    /** Pending native/website work must not be silently cancelled by a cache eviction. */
+    fun hasPendingInteraction(): Boolean =
+        popupLogins.next() != null || downloads.next() != null || popup != null ||
+            cancelPageExport != null || downloadMethods.hasPending()
     private var exportEpoch = 0L
     private var exportTapAt: Long? = null
 

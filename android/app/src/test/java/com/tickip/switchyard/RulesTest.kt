@@ -22,6 +22,32 @@ class RulesTest {
         assertEquals(listOf("e"), r.all)
     }
 
+    @Test fun memoryCandidatesAreOldestFirstAndDoNotRemoveProtectedOwners() {
+        val protected = mutableSetOf("current", "background", "chooser", "print", "download", "auth", "notes")
+        val recent = RecentSites(3) { it in protected }
+        for (id in listOf("oldest", "background", "old", "chooser", "print", "download",
+            "auth", "notes", "newer", "current")) recent.mark(id)
+        assertEquals(listOf("oldest", "old"), recent.candidates(1))
+        assertEquals(listOf("oldest", "old", "newer"), recent.candidates(0))
+        // The plan does not remove entries; an owner can become protected
+        // before the actual drop, and the caller rechecks it.
+        protected += "oldest"
+        assertTrue("oldest" in recent.all)
+        assertEquals(listOf("old", "newer"), recent.candidates(0))
+        recent.remove("old")
+        assertEquals(listOf("newer"), recent.candidates(0))
+    }
+
+    @Test fun everyLiveOwnerIndependentlyPreventsMemoryEviction() {
+        fun keep(flags: List<Boolean>) = MemoryRule.keepTab(
+            current = flags[0], background = flags[1], foregroundNotes = flags[2],
+            pendingInteraction = flags[3], chooser = flags[4], printing = flags[5],
+            downloadsActive = flags[6], pendingSelection = flags[7],
+        )
+        assertFalse(keep(List(8) { false }))
+        for (owner in 0..7) assertTrue("Owner $owner must stay", keep(List(8) { it == owner }))
+    }
+
     @Test fun memoryNotices() {
         assertFalse(MemoryRule.shouldDrop(5, true))
         assertTrue(MemoryRule.shouldDrop(10, false))

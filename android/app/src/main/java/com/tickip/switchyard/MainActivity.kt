@@ -42,7 +42,7 @@ import kotlin.math.hypot
 class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Listener {
 
     companion object {
-        /** How many sites stay loaded, the one on screen included. */
+        /** Normal idle-cache count including the current site; active owners are exempt. */
         private const val MAX_LOADED = 4
         private const val REQUEST_FILES = 1
         private const val FILES_PENDING = "file_chooser_pending"
@@ -74,8 +74,8 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     private val tabs = mutableMapOf<String, SiteTab>()
 
-    /** Sites that go on in the background stay loaded whatever else is opened: that is what the user chose. */
-    private val recent = RecentSites(MAX_LOADED) { tabs[it]?.site?.background == true }
+    /** Track visible and hidden tabs; explicit work can temporarily exceed the idle-cache cap. */
+    private val recent = RecentSites(MAX_LOADED - 1, ::keepLoaded)
 
     /** History of sites that are not loaded any more; kept in memory only. */
     private var dropped = SavedPages<Bundle>()
@@ -341,6 +341,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         Background.allowAgain()
         reviveBackground()
         catchUp()
+        trimForMemory()
         tapped?.let { (site, key) -> tabs[site]?.noteTapped(key) }
         tapped = null
         updates?.onResume()
@@ -359,6 +360,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         pageTools.dismissMenu()
         settle()
         tabs.values.forEach { it.flush() }
+        trimForMemory()
         super.onPause()
     }
 
@@ -406,9 +408,55 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        trimForMemory(level)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onLowMemory() {
+        super.onLowMemory()
+        trimForMemory(forcePressure = true)
+    }
+
+    private fun keepLoaded(id: String): Boolean {
+        val tab = tabs[id] ?: return true
+        return MemoryRule.keepTab(
+            current = shown === tab,
+            background = tab.site.background,
+            foregroundNotes = onScreen && tab.site.notes == NotePermission.ALLOWED,
+            pendingInteraction = tab.hasPendingInteraction(),
+            chooser = fileChooser.owns(tab),
+            printing = ::pageTools.isInitialized && pageTools.ownsPrint(tab),
+            // A native transfer can retain a profile or exact picture callback.
+            // Until downloads have owner tracking, defer idle eviction for all tabs.
+            downloadsActive = Downloads.hasActive,
+            pendingSelection = askingAndroid === tab || wanted?.first == id ||
+                tapped?.first == id || approvedShare?.site?.id == id || id in revive,
+        )
+    }
+
+    /**
+     * Sample only lifecycle/site-switch events and actual trim callbacks.
+     * Newer Android does not send the old running-low trim levels, so an
+     * inexpensive system pressure sample is useful even without a callback.
+     * No timer, job or foreground service is added for memory monitoring.
+     */
+    private fun trimForMemory(level: Int? = null, forcePressure: Boolean = false) {
+        if (!::prefs.isInitialized || !::pages.isInitialized || isFinishing || isDestroyed) return
         val info = ActivityManager.MemoryInfo()
-        getSystemService(ActivityManager::class.java).getMemoryInfo(info)
-        if (MemoryRule.shouldDrop(level, info.lowMemory)) recent.trimTo(1).forEach { drop(it) }
+        val phoneIsShort = try {
+            getSystemService(ActivityManager::class.java)?.let {
+                it.getMemoryInfo(info)
+                info.lowMemory
+            } == true
+        } catch (_: RuntimeException) { false }
+        val pressure = forcePressure || phoneIsShort || level?.let { MemoryRule.shouldDrop(it, phoneIsShort) } == true
+        if (pressure) dropped.clear()
+        // Do not serialize large WebView history bundles while under pressure.
+        // The site's last validated address and dedicated profile remain.
+        val count = if (pressure) 0 else MAX_LOADED - 1
+        for (id in recent.candidates(count)) {
+            if (!keepLoaded(id)) drop(id, retainHistory = !pressure)
+        }
     }
 
     /** API 33+ commits Back through the platform dispatcher, with the same
@@ -512,8 +560,9 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     private fun reviveBackground() {
         for (site in prefs.sites.filter { !it.externalBrowser && it.id in revive && it.background && it.id !in tabs }) {
-            recent.use(site.id)
-            start(tabFor(site))
+            val tab = tabFor(site)
+            recent.mark(site.id)
+            start(tab)
         }
         revive = emptyList()
     }
@@ -530,7 +579,10 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     /** Loads a new tab where its site was left. */
     private fun start(tab: SiteTab) {
         val state = dropped.take(tab.site)
-        if (state == null || !tab.restore(state)) tab.load(prefs.lastPage(tab.site))
+        if (state == null || !tab.restore(state)) {
+            val saved = PageAddress.from(prefs.lastPage(tab.site), tab.site.url)
+            tab.load(saved?.takeIf { !it.otherOrigin }?.url ?: tab.site.url)
+        }
     }
 
     /** Puts [site] on screen where it was left, or at [url], loaded anew if [fresh]; [empty] loads nothing yet. */
@@ -578,7 +630,8 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
             tab.web.requestFocus()
             swipe.isRefreshing = false
         }
-        recent.use(site.id).forEach { drop(it) }
+        recent.mark(site.id)
+        trimForMemory()
         if (empty || url != null) dropped.remove(site.id)
         when {
             empty -> Unit
@@ -592,9 +645,16 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     }
 
     /** Unloads a site but remembers where it was. */
-    private fun drop(id: String) {
+    private fun drop(id: String, retainHistory: Boolean) {
         val tab = tabs[id] ?: return
-        val state = tab.save()
+        if (keepLoaded(id) || !tab.isCurrent()) return
+        val address = PageAddress.from(tab.web.url, tab.site.url)?.takeIf { !it.otherOrigin }
+        if (tab.pageToolsReady && address != null && !LoginRule.isLoginPage(address.url, tab.site.loginUrl)) {
+            prefs.setLastPage(tab.site, address.url)
+        }
+        val state = if (retainHistory && tab.pageToolsReady && address != null) runCatching { tab.save() }.getOrNull() else null
+        // Recheck after saveState before changing any live owner.
+        if (keepLoaded(id) || !tab.isCurrent()) return
         forgetTab(id)
         if (state != null) dropped.put(tab.site, state)
     }

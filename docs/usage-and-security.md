@@ -101,6 +101,17 @@
   in memory; after full process death only the existing last address can be
   recovered. Switchyard does not write additional browsing history or form
   contents to a file or saved activity state.
+- **Memory pressure.** Switchyard normally retains the current page and up to
+  three idle hidden pages. It checks system memory on existing lifecycle and
+  site-switch events and Android memory callbacks, not on a new polling timer.
+  Pages deliberately running in the background, foreground notification
+  pages and pending chooser/login/download/print interactions are protected.
+  When memory is short, the oldest eligible hidden WebViews and optional
+  in-memory history are released without clearing storage or saved logins.
+  Reopening returns to the last validated same-origin page on the same
+  profile; unsaved form contents, scroll position and full history are not
+  guaranteed after a memory-pressure eviction. Protected work may temporarily
+  exceed the usual idle cache size.
 - **Long site lists.** Search appears at eight sites and matches names, addresses
   and group names. Change a site's optional group through its three-dot menu;
   select a group or Ungrouped to narrow the list. The filter does not change
@@ -434,7 +445,7 @@ the sites and has a **Stop** button.
   told that it is hidden.
 - With the screen off for long, the phone sleeps, and what a site has to say can come
   late. Some phones close apps to save battery whatever they do.
-- A site with this switch stays loaded and doesn't count towards the four.
+- A site with this switch stays loaded separately from the usual idle cache.
 
 ### Alerts
 
