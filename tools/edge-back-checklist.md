@@ -29,7 +29,9 @@ versions, app ID, permissions, signing and release task paths are unchanged.
   preserves explicit root backgrounding (including shortcut/share starts),
   rather than changing app exit semantics to get a predictive-to-home
   animation. There is no custom predictive preview. Dialogs and the keyboard
-  retain their own Back handling.
+  retain their own Back handling; a paused/unfocused/rebinding Activity or
+  competing modal cannot consume page history. Back on a native notice
+  backgrounds the task rather than interacting with the covered page.
 
 ## Validation required before targeting API 35
 
@@ -37,7 +39,7 @@ Pure tests: geometry max/remaining margins, clamped/asymmetric tracks,
 unchanged legacy fractions and one-action Back ordering. The existing
 synthetic local SiteFlows instrumentation fixture additionally inspects real
 dispatched insets, the button bounds, unpadded fullscreen sibling, and
-committed Back through a synthetic history entry; repeats insets after the
+committed Back through a synthetic history entry, including dismissal of a native site-list modal without changing that history; repeats insets after the
 theme continuity check. No production sites, credentials or remote services.
 These tests were authored but not run while preparing this branch.
 

@@ -17,6 +17,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.accessibility.AccessibilityNodeInfo
 import android.window.OnBackInvokedCallback
@@ -406,7 +407,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     private fun registerPlatformBack() {
         if (Build.VERSION.SDK_INT < 33 || removePlatformBack != null) return
         val dispatcher = onBackInvokedDispatcher
-        val callback = OnBackInvokedCallback { if (onScreen) handleBack() }
+        val callback = OnBackInvokedCallback { handleBack() }
         dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
         removePlatformBack = { dispatcher.unregisterOnBackInvokedCallback(callback) }
     }
@@ -419,12 +420,33 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     @Deprecated("Legacy Activity Back on API 29–32")
     override fun onBackPressed() = handleBack()
 
+    /** Only this resumed Activity's unobscured window can navigate its shown page. */
     private fun handleBack() {
+        val competingModal = picker.isUp || links.isUp || prompter.isUp || pageTools.isMenuUp ||
+            positionDialog?.isShowing == true || appNotice?.isShowing == true ||
+            browserDialog?.isShowing == true
+        // External Android pickers/permission windows remove our focus or
+        // pause us. A retained result tombstone alone is not a visible modal.
+        val owned = BackOrder.owns(onScreen && !isFinishing && !isDestroyed,
+            hasWindowFocus(), rebuildingChrome, competingModal)
+        val imeVisible = Build.VERSION.SDK_INT >= 30 &&
+            window.decorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
+        fun liveTab(): SiteTab? = shown?.takeIf { it.isCurrent() && it.problem == null &&
+            it.web.visibility == View.VISIBLE && notice.visibility != View.VISIBLE }
         BackOrder.invoke(
+            owned = owned,
+            imeVisible = imeVisible,
+            hideIme = {
+                // IME normally consumes its own Back first. Defensive fallback
+                // if a commit arrives while its inset is still visible.
+                if (Build.VERSION.SDK_INT >= 30) window.insetsController?.hide(WindowInsets.Type.ime())
+            },
             fullscreen = { fullscreen.hide().also { if (it) fullscreenEnded() } },
-            find = { pageTools.closeFind() },
-            history = { shown?.goBack() == true },
-            // Explicitly retain existing behavior for launcher/shortcut/share roots.
+            healthyPage = { liveTab() != null },
+            find = { liveTab() != null && pageTools.closeFind() },
+            history = { liveTab()?.goBack() == true },
+            // A native notice never invokes hidden page history. Preserve
+            // explicit background behavior for launcher/shortcut/share roots.
             background = { moveTaskToBack(true) },
         )
     }

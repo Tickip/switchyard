@@ -246,6 +246,19 @@ class SiteFlowsTest {
                 before.web.url?.endsWith("#edge-back-fixture") == true }
             ready
         }
+        // A competing native modal must own its Back, not the WebView.
+        res("switch_button").click()
+        res("site_list")
+        device.pressBack()
+        eventually("Site list did not dismiss on its own Back") {
+            var focused = false
+            instrumentation.runOnMainSync { focused = before.activity.hasWindowFocus() }
+            focused && device.findObject(By.res(pkg, "site_list")) == null
+        }
+        val afterDialog = requireNotNull(themeSnapshot())
+        assertSame(before.activity, afterDialog.activity)
+        assertSame(before.web, afterDialog.web)
+        assertEquals("\"#edge-back-fixture\"", evaluate(afterDialog.web, "location.hash"))
         device.pressBack()
         eventually("System Back did not return to the original live document") {
             val after = themeSnapshot()

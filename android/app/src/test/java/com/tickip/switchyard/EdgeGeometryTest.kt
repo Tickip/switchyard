@@ -49,6 +49,8 @@ class EdgeGeometryTest {
         for (handled in 0..3) {
             val visited = mutableListOf<Int>()
             BackOrder.invoke(
+                owned = true, imeVisible = false, hideIme = { fail("Unexpected IME") },
+                healthyPage = { true },
                 fullscreen = { visited += 0; handled == 0 },
                 find = { visited += 1; handled == 1 },
                 history = { visited += 2; handled == 2 },
@@ -57,4 +59,27 @@ class EdgeGeometryTest {
             assertEquals((0..handled).toList(), visited)
         }
     }
+
+    @Test fun modalOrStaleActivityCannotHandleBackAndImeNeverNavigates() {
+        assertTrue(BackOrder.owns(active = true, focused = true, rebinding = false, modal = false))
+        assertFalse(BackOrder.owns(active = false, focused = true, rebinding = false, modal = false))
+        assertFalse(BackOrder.owns(active = true, focused = false, rebinding = false, modal = false))
+        assertFalse(BackOrder.owns(active = true, focused = true, rebinding = true, modal = false))
+        assertFalse(BackOrder.owns(active = true, focused = true, rebinding = false, modal = true))
+        var ime = 0
+        BackOrder.invoke(false, true, { ime++ }, { fail("Fullscreen"); false },
+            { fail("Covered page"); false }, { fail("Find"); false }, { fail("History"); false }, { fail("Background") })
+        assertEquals(0, ime)
+        BackOrder.invoke(true, true, { ime++ }, { fail("Fullscreen"); false },
+            { fail("Covered page"); false }, { fail("Find"); false }, { fail("History"); false }, { fail("Background") })
+        assertEquals(1, ime)
+    }
+
+    @Test fun nativeNoticeBackBackgroundsWithoutInvokingCoveredPage() {
+        var backgrounded = 0
+        BackOrder.invoke(true, false, { fail("IME") }, { false }, { false },
+            { fail("Covered find"); false }, { fail("Covered history"); false }, { backgrounded++ })
+        assertEquals(1, backgrounded)
+    }
+
 }
