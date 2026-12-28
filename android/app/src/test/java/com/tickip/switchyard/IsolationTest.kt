@@ -97,6 +97,54 @@ class IsolationTest {
         assertNull(pages.take(site))
     }
 
+    @Test fun clearingOneProfileKeepsEntriesAndOtherOriginsIntact() {
+        val old = first(
+            a.copy(alertDown = true, notes = NotePermission.ALLOWED, httpAccepted = true),
+            b.copy(background = true),
+            c.copy(alertFeed = true, feedUrl = "http://192.0.2.10:8080/feed"),
+        )
+        val confirmed = SiteStorage.resetGroup(old, b.id)!!
+        assertEquals(listOf(b.id, c.id), confirmed.map { it.id })
+        val reset = SiteStorage.reset(old, confirmed, "fresh")!!
+        assertEquals(old[0], reset[0])
+        assertEquals(old[1].copy(storage = "fresh"), reset[1])
+        assertEquals(old[2].copy(storage = "fresh"), reset[2])
+        // A later ordinary edit or restart must keep the fresh storage.
+        assertEquals(reset, save(reset, reset))
+        assertEquals(reset, SiteFile.decode(SiteFile.encode(reset)))
+        val second = SiteStorage.reset(reset, SiteStorage.resetGroup(reset, c.id)!!, "newer")!!
+        assertEquals(listOf("a", "newer", "newer"), second.names())
+    }
+
+    @Test fun clearingRefusesAnInconsistentOrChangedProfile() {
+        val old = first(a, b, c)
+        val confirmed = SiteStorage.resetGroup(old, b.id)!!
+        assertNull(SiteStorage.resetGroup(old, "missing"))
+        assertNull(SiteStorage.resetGroup(listOf(a), a.id))
+        // Never wipe an unrelated origin even if malformed data shares a profile name.
+        assertNull(SiteStorage.resetGroup(listOf(old[0].copy(storage = "b"), old[1], old[2]), b.id))
+        assertNull(SiteStorage.resetGroup(listOf(old[0], old[1], old[2].copy(storage = "c")), b.id))
+        // A new same-origin entry appeared after confirmation: ask again.
+        assertNull(SiteStorage.reset(old + old[2].copy(id = "extra"), confirmed, "fresh"))
+        assertNull(SiteStorage.reset(old, confirmed, "a"))
+        assertNull(SiteStorage.reset(old, confirmed, "b"))
+        assertNull(SiteStorage.reset(old, confirmed, ""))
+    }
+
+    @Test fun discardedProfileCannotRestoreHistoryOrWriteItsOldLastPage() {
+        val old = first(a, b, c)
+        val reset = SiteStorage.reset(old, SiteStorage.resetGroup(old, b.id)!!, "fresh")!!
+        val pages = SavedPages<String>()
+        old.forEach { pages.put(it, "history " + it.id) }
+        assertEquals("history a", pages.take(reset[0]))
+        assertNull(pages.take(reset[1]))
+        assertNull(pages.take(reset[2]))
+        assertTrue(SiteStorage.sameRevision(reset[0], old[0]))
+        assertFalse(SiteStorage.sameRevision(reset[1], old[1]))
+        assertFalse(SiteStorage.sameRevision(reset[2], old[2]))
+        assertFalse(SiteStorage.sameRevision(null, old[1]))
+    }
+
     // ── requests ─────────────────────────────────────────────────────
 
     @Test fun requestsToOtherListedSitesAreBlocked() {

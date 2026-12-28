@@ -90,6 +90,15 @@
     <string name="bad_address">That address doesn\'t look right. It should look like example.com, or 10.0.0.5:8080 for a device at home</string>
     <string name="bad_login_page">The login page address doesn\'t look right. It should look like /login</string>
     <string name="login_page_elsewhere">The login page has to be on the same site, so it should start with %1$s</string>
+    <string name="clear_site_data">Clear this site\'s data</string>
+    <string name="clear_site_data_title">Clear saved browsing data?</string>
+    <string name="clear_site_data_message">These saved entries share browsing storage for %1$s:\n%2$s\n\nThey will stay in your list, but their pages and history will close, their last page will be forgotten, and their cookies, storage and cache will start fresh. Unsaved changes in this editor are not applied.\n\nSaved pop-up logins (which may sign in again), alert keys, notification and background settings, and already downloaded files are not removed. Other sites are not cleared. Some old data may remain on the phone until Switchyard fully stops and starts again.</string>
+    <string name="clear_site_data_confirm">Clear data</string>
+    <string name="clear_site_data_done">The affected entries will start fresh when opened again. To finish deleting old data that Android may be holding, fully stop Switchyard in Android\'s app settings, then reopen it. Saved pop-up logins can be forgotten separately.</string>
+    <string name="clear_site_data_unsupported">This phone\'s WebView shares browsing storage across sites. Clearing one could sign other sites out, so no data was cleared. Update Android System WebView (and Chrome) and restart Switchyard, then try again.</string>
+    <string name="clear_site_data_changed">The saved entries or their storage changed. No reset was performed. Try again to review the current entries.</string>
+    <string name="clear_site_data_busy">Wait for downloads to finish before clearing site data, so an active download cannot keep using the old browsing storage. No data was cleared.</string>
+    <string name="clear_site_data_failed">Switchyard could not complete the reset. It did not request deletion of the old profile. Reopen the app before relying on the result and try again.</string>
     <string name="forget_login">Forget the saved login</string>
     <string name="login_forgotten">Forgotten. A site you\'re logged in to now may stay open until the app is closed completely.</string>
 

@@ -165,6 +165,15 @@ only when you allow it for that site.
   port are one website and share one. Deleting a site, or moving it to another
   address, removes its data. Android may only allow part of that while the app
   runs; the rest goes the next time it starts.
+- **Clear this site's data** under Edit site keeps the entries and their settings,
+  but tells you first which saved entries share the origin's browsing profile.
+  It closes their pages, discards their history and last-page state, and assigns
+  a fresh profile, so cookies, storage and cache start clean without clearing
+  other sites. Wait for active downloads to finish first. Saved pop-up logins
+  may sign in again: forget them separately if needed. Alert keys, permissions,
+  background settings and downloaded files are not removed. Android may need
+  a fully stopped and restarted app to delete the old profile from disk. It
+  cannot safely clear one site in shared-storage mode, so that reset is refused.
 - This needs an up-to-date Android System WebView. With an older one all sites
   share one storage, as browsers do for one machine; the app then says so
   once, and permanently in **Settings**.

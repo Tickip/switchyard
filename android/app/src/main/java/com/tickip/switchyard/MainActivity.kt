@@ -82,6 +82,18 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     /** Sites that ran in the background before this screen was rebuilt; to be loaded again. */
     private var revive = emptyList<String>()
     private val settler = { settle() }
+    private val resetTabs: (Set<String>) -> Unit = { ids ->
+        // Do not preserve history or stale alert-driven navigation for the old profile.
+        if (shown?.site?.id?.let { it in ids } == true) {
+            fileCallback?.onReceiveValue(null)
+            fileCallback = null
+        }
+        ids.forEach(::forgetTab)
+        revive = revive.filterNot { it in ids }
+        if (wanted?.first?.let { it in ids } == true) wanted = null
+        if (tapped?.first?.let { it in ids } == true) tapped = null
+        if (askingAndroid?.site?.id?.let { it in ids } == true) askingAndroid = null
+    }
     private var appNotice: AlertDialog? = null
     private var positionDialog: AlertDialog? = null
     private var noticeKey: Pair<String, String>? = null
@@ -132,6 +144,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         updates?.onCreate(rebuilt)
         Downloads.listener = this
         Background.listener = settler
+        SiteDataReset.closeTabs = resetTabs
         WebNotes.onSwiped = { site, key -> tabs[site]?.noteSwiped(key) }
         if (!rebuilt) {
             takeIntent(intent)
@@ -219,6 +232,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         fullscreen.hide()
         updates?.onDestroy()
         if (Downloads.listener === this) Downloads.listener = null
+        if (SiteDataReset.closeTabs === resetTabs) SiteDataReset.closeTabs = null
         if (Background.listener === settler) {
             Background.listener = null
             WebNotes.onSwiped = null

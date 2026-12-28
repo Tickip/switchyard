@@ -1,6 +1,7 @@
 package com.tickip.switchyard
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
@@ -278,9 +279,48 @@ class EditSiteActivity : Activity() {
     private fun time(at: Long): String =
         DateUtils.formatDateTime(this, at, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH)
 
+    private fun clearBrowsingData(siteId: String) {
+        fun say(message: Int) = AlertDialog.Builder(this)
+            .setTitle(R.string.clear_site_data)
+            .setMessage(message)
+            .setPositiveButton(R.string.ok, null)
+            .show()
+
+        if (!Profiles.supported) {
+            say(R.string.clear_site_data_unsupported)
+            return
+        }
+        // Use the saved entry, not unsaved text in the editor. Revalidate
+        // the whole shared profile when the confirmation is accepted.
+        val group = SiteStorage.resetGroup(prefs.sites, siteId)
+        if (group == null) {
+            say(R.string.clear_site_data_changed)
+            return
+        }
+        val entries = group.joinToString("\n") { "• " + it.name }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.clear_site_data_title)
+            .setMessage(getString(R.string.clear_site_data_message, Address.origin(group.first().url), entries))
+            .setPositiveButton(R.string.clear_site_data_confirm) { _, _ ->
+                when (SiteDataReset.clear(prefs, group)) {
+                    SiteDataReset.Result.RESET -> {
+                        saved = prefs.site(siteId)
+                        say(R.string.clear_site_data_done)
+                    }
+                    SiteDataReset.Result.UNSUPPORTED -> say(R.string.clear_site_data_unsupported)
+                    SiteDataReset.Result.CHANGED -> say(R.string.clear_site_data_changed)
+                    SiteDataReset.Result.BUSY -> say(R.string.clear_site_data_busy)
+                    SiteDataReset.Result.FAILED -> say(R.string.clear_site_data_failed)
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
     private fun setUpExtras(site: Site) {
         findViewById<View>(R.id.extras).visibility = View.VISIBLE
         findViewById<Button>(R.id.add_to_home).setOnClickListener { HomeScreen.add(this, site) }
+        findViewById<Button>(R.id.clear_site_data).setOnClickListener { clearBrowsingData(site.id) }
         findViewById<Button>(R.id.delete).setOnClickListener { SiteChanges.remove(this, prefs, site) { finish() } }
         val logins = LoginStore(this)
         val forget = findViewById<Button>(R.id.forget_login)

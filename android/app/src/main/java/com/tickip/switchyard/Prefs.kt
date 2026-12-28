@@ -40,7 +40,21 @@ class Prefs(context: Context) {
     fun lastPage(site: Site): String =
         sp.getString("last_${site.id}", null)?.takeIf { Address.sameOrigin(it, site.url) } ?: site.url
 
-    fun setLastPage(site: Site, url: String) = sp.edit().putString("last_${site.id}", url).apply()
+    fun setLastPage(site: Site, url: String) {
+        if (SiteStorage.sameRevision(this.site(site.id), site)) sp.edit().putString("last_${site.id}", url).apply()
+    }
+
+    /**
+     * Persist the fresh profile and forget every affected last page in the same edit.
+     * The normal sites setter deliberately preserves a matching origin's old profile.
+     * A failed commit never authorizes deleting that old profile.
+     */
+    internal fun resetBrowsingData(confirmed: List<Site>, fresh: String): Boolean {
+        val reset = SiteStorage.reset(sites, confirmed, fresh) ?: return false
+        val edit = sp.edit().putString("sites", SiteFile.encode(reset))
+        confirmed.forEach { edit.remove("last_${it.id}") }
+        return edit.commit()
+    }
 
     // ── storage per site ─────────────────────────────────────────────
 

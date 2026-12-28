@@ -342,6 +342,11 @@
                 android:text="@string/forget_login" />
 
             <Button
+                android:id="@+id/clear_site_data"
+                style="@style/PlainButton"
+                android:text="@string/clear_site_data" />
+
+            <Button
                 android:id="@+id/delete"
                 style="@style/PlainButton"
                 android:text="@string/delete_site"

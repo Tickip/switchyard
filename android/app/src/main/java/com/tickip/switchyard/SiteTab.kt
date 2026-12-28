@@ -139,7 +139,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     /** A 401 already dealt with. When it has no text, WebView reports it a second time, as a page that can't be reached. */
     private var loggedOutUrl: String? = null
     private var popup: WebView? = null
-    private var closed = false
+    @Volatile private var closed = false
 
     init {
         configure()
@@ -232,9 +232,9 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     }
 
     fun close() {
-        flush()
         closed = true
         fullscreenActivation.clear()
+        flush()
         popupLogins.clear().forEach { it.cancel() }
         downloads.clear()
         popup?.destroy()
@@ -275,7 +275,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
 
     /** A page (or a new address within one) is on screen: remember it, and trust the login again. */
     private fun settled(url: String?) {
-        if (url == null || Address.samePage(url, failedUrl) || !Address.samePage(url, web.url)) return
+        if (closed || url == null || Address.samePage(url, failedUrl) || !Address.samePage(url, web.url)) return
         gate.onArrived()
         if (!Address.sameOrigin(url, site.url)) return
         guard.onGoodPage(url, site.loginUrl)
@@ -491,6 +491,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         }
 
         override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, host: String, realm: String?) {
+            if (closed) return handler.cancel()
             val name = host.lowercase()
             // Also called for what a page loads in the background, which may be the only thing with a login.
             val port = ports.portFor(name)
@@ -520,7 +521,8 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
 
     /** The answer in place of a request the site may not make, or null when it may. Any thread. */
     private fun blocked(request: WebResourceRequest): WebResourceResponse? =
-        if (!RequestRule.isBlocked(request.url.toString(), ownOrigin, Prefs.listedOrigins)) null
+        if (closed) Profiles.blockedResponse()
+        else if (!RequestRule.isBlocked(request.url.toString(), ownOrigin, Prefs.listedOrigins)) null
         // As a page (a form sent to another site), it should say why it is empty.
         else Profiles.blockedResponse(if (request.isForMainFrame) activity.getString(R.string.blocked_page) else "")
 
@@ -610,6 +612,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     // ── downloads ────────────────────────────────────────────────────
 
     private fun download(url: String, userAgent: String?, disposition: String?, type: String?, size: Long) {
+        if (closed) return
         failedUrl = url // Not a page to come back to.
         loading = -1
         host.onTabChanged(this)

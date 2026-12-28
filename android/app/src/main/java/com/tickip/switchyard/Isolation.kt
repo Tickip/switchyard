@@ -18,6 +18,30 @@ import java.net.UnknownHostException
  * - The name of a removed storage is never given out again.
  */
 object SiteStorage {
+    /** Every entry on this origin must share exactly one dedicated profile. Fail closed if the saved list is inconsistent. */
+    fun resetGroup(sites: List<Site>, selectedId: String): List<Site>? {
+        val selected = sites.firstOrNull { it.id == selectedId } ?: return null
+        val origin = Address.origin(selected.url) ?: return null
+        if (selected.storage.isEmpty()) return null
+        val affected = sites.filter { it.storage == selected.storage || Address.origin(it.url) == origin }
+        return affected.takeIf { group ->
+            group.all { it.storage == selected.storage && Address.origin(it.url) == origin }
+        }
+    }
+
+    /** Rotating a profile starts from empty storage without removing, renaming or otherwise changing an entry. */
+    fun reset(sites: List<Site>, confirmed: List<Site>, fresh: String): List<Site>? {
+        if (confirmed.isEmpty() || fresh.isEmpty() || sites.any { fresh == it.id || fresh == it.storage }) return null
+        val current = resetGroup(sites, confirmed.first().id)
+        if (current != confirmed) return null // Do not clear another profile after the confirmation was shown.
+        val ids = confirmed.map { it.id }.toSet()
+        return sites.map { if (it.id in ids) it.copy(storage = fresh) else it }
+    }
+
+    /** Ignore a delayed write from a WebView that belonged to an old address/profile. */
+    fun sameRevision(current: Site?, from: Site): Boolean =
+        current != null && current.id == from.id && current.url == from.url && current.storage == from.storage
+
     /** [after] with every storage name filled in; [before] is the list as saved. [token] must be new each time. */
     fun assign(before: List<Site>, after: List<Site>, token: () -> String): List<Site> {
         val named = before.filter { it.storage.isNotEmpty() }

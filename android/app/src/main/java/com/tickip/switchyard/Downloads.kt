@@ -66,6 +66,9 @@ object Downloads {
             unseen.clear()
         }
 
+    /** A queued or running job can still hold a profile's cookies; main thread. */
+    val hasActive: Boolean get() = line.all.isNotEmpty()
+
     fun cancelAll() {
         line.cancel().forEach { it.cancelled.set(true) }
         report()

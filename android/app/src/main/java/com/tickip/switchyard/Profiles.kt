@@ -30,6 +30,10 @@ object Profiles {
     val supported: Boolean by lazy { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) }
 
     private val loaded = mutableMapOf<String, Profile>()
+    // A retired profile's workers may outlive a page until WebView destroys
+    // the process. Its handler must not send new requests in that window.
+    private val retired = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     private var started = false
 
     private fun nameOf(site: Site) = PREFIX + site.storage.also { require(it.isNotEmpty()) { "site without storage" } }
@@ -49,18 +53,19 @@ object Profiles {
         ProfileStore.getInstance().getOrCreateProfile(nameOf(site)).also {
             it.cookieManager.setAcceptCookie(true)
             // A storage name belongs to one origin for good, so this holds for all its sites.
-            guardWorkers(it.serviceWorkerController, Address.origin(site.url))
+            guardWorkers(it.serviceWorkerController, Address.origin(site.url), nameOf(site))
         }
     }
 
     /** Service workers load things outside any page, so they get the same rule as pages. */
-    private fun guardWorkers(controller: ServiceWorkerController, own: String?) {
+    private fun guardWorkers(controller: ServiceWorkerController, own: String?, profileName: String? = null) {
         controller.serviceWorkerWebSettings.apply {
             allowContentAccess = false
             allowFileAccess = false
         }
         controller.setServiceWorkerClient(object : ServiceWorkerClient() {
             override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? {
+                if (profileName != null && profileName in retired) return blockedResponse()
                 // With one storage for all, a worker can't be tied to a site; only the phone's files are kept out.
                 val listed = if (own == null) emptySet() else Prefs.listedOrigins
                 return if (RequestRule.isBlocked(request.url.toString(), own, listed)) blockedResponse() else null
@@ -108,6 +113,38 @@ object Profiles {
             } catch (_: IllegalStateException) {
                 store.getProfile(name)?.let { empty(it.cookieManager, it.webStorage) {} }
             }
+        }
+    }
+
+    /** Reserve a name not already used by this or any previous profile on this phone. */
+    internal fun freshStorage(sites: List<Site>): String? {
+        if (!supported) return null
+        val names = ProfileStore.getInstance().allProfileNames.toSet()
+        repeat(3) {
+            val storage = "reset-" + java.util.UUID.randomUUID().toString()
+            if (PREFIX + storage !in names && sites.none { it.id == storage || it.storage == storage }) return storage
+        }
+        return null
+    }
+
+    /**
+     * Retire exactly this old profile, after the fresh name was saved and its
+     * WebViews closed. Never use the default profile or touch a still-used name.
+     * Android can defer physical deletion to a later process start.
+     */
+    internal fun retireStorage(storage: String, sites: List<Site>) {
+        if (!supported || storage.isEmpty() || sites.any { it.storage == storage }) return
+        val store = ProfileStore.getInstance()
+        val name = PREFIX + storage
+        if (name !in store.allProfileNames) return
+        retired.add(name)
+        try {
+            store.deleteProfile(name)
+            loaded.remove(name)
+        } catch (_: IllegalStateException) {
+            // A profile loaded into this process cannot be deleted. Empty
+            // what this WebView supports, and removeUnused retries at start.
+            store.getProfile(name)?.let { empty(it.cookieManager, it.webStorage) {} }
         }
     }
 
