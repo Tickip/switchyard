@@ -93,6 +93,7 @@ class PageNotes(
     private var site: Site,
     /** How often the page was touched so far. */
     private val touches: () -> Int,
+    private val active: () -> Boolean,
     /** Puts the question on screen; [answered] follows. False when that can't be done now. */
     private val ask: () -> Boolean,
 ) {
@@ -116,7 +117,7 @@ class PageNotes(
         if (!supported || origin == null) return
         try {
             WebViewCompat.addWebMessageListener(web, BRIDGE, setOf(origin)) { _, message, from, isMainFrame, reply ->
-                if (isMainFrame && Address.origin(from.toString()) == origin) onMessage(message, reply)
+                if (active() && isMainFrame && Address.origin(from.toString()) == origin) onMessage(message, reply)
             }
             addScript()
         } catch (_: IllegalArgumentException) {
@@ -162,7 +163,7 @@ class PageNotes(
         if (number != null) say { put("event", name).put("id", number) }
     }
 
-    private fun say(what: JSONObject.() -> Unit) { page?.postMessage(JSONObject().apply(what).toString()) }
+    private fun say(what: JSONObject.() -> Unit) { if (active()) page?.postMessage(JSONObject().apply(what).toString()) }
 
     private fun onMessage(message: WebMessageCompat, reply: JavaScriptReplyProxy) {
         if (message.type != WebMessageCompat.TYPE_STRING) return

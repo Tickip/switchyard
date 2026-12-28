@@ -121,7 +121,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     private val guard = LoginGuard()
     private val gate = LinkGate()
     private val fullscreenActivation = FullscreenActivation()
-    private val notes = PageNotes(activity, web, site, touches = { touches }) {
+    private val notes = PageNotes(activity, web, site, touches = { touches }, active = { isCurrent() }) {
         host.canAsk(this).also { if (it) host.askNotes(this) }
     }
 
@@ -140,6 +140,9 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     private var loggedOutUrl: String? = null
     private var popup: WebView? = null
     @Volatile private var closed = false
+
+    /** Main thread: reject callbacks from a closed or superseded profile. */
+    internal fun isCurrent() = !closed && SiteStorage.sameRevision(prefs.site(site.id), site)
 
     init {
         configure()
@@ -298,6 +301,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
 
     /** True when [uri] was opened somewhere else (or refused), so this page must not follow it. */
     private fun handledElsewhere(uri: Uri): Boolean {
+        if (!isCurrent()) return true
         val route = Route.of(uri.toString(), site, prefs.sites)
         if (route == Route.Stay) return false
         loading = -1
@@ -315,11 +319,11 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     // ── notifications ────────────────────────────────────────────────
 
     /** The box is gone; [site] has the answer, if there was one. */
-    fun notesAnswered() { if (!closed) notes.answered(site) }
+    fun notesAnswered() { if (isCurrent()) notes.answered(site) }
 
-    fun noteTapped(key: String) = notes.tapped(key)
+    fun noteTapped(key: String) { if (isCurrent()) notes.tapped(key) }
 
-    fun noteSwiped(key: String) = notes.closed(key)
+    fun noteSwiped(key: String) { if (isCurrent()) notes.closed(key) }
 
     private fun setIdentity(view: WebView) {
         view.settings.userAgentString = SiteIdentity.web(WebSettings.getDefaultUserAgent(activity), BuildConfig.VERSION_NAME, site.identifyApp)
@@ -469,7 +473,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         }
 
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-            if (!request.isForMainFrame) return
+            if (!isCurrent() || !request.isForMainFrame) return
             val url = request.url.toString()
             failedUrl = url
             if (response.statusCode != 401) return
@@ -485,13 +489,13 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
                 LoginRule.Action.OPEN_LOGIN_PAGE -> {
                     guard.onOpened(now)
                     val login = site.loginUrl!!
-                    view.post { if (!closed) web.loadUrl(login) }
+                    view.post { if (isCurrent()) web.loadUrl(login) }
                 }
             }
         }
 
         override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, host: String, realm: String?) {
-            if (closed) return handler.cancel()
+            if (!isCurrent()) return handler.cancel()
             val name = host.lowercase()
             // Also called for what a page loads in the background, which may be the only thing with a login.
             val port = ports.portFor(name)
@@ -514,7 +518,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-            if (!closed) host.onTabGone(this@SiteTab, detail.didCrash())
+            if (isCurrent()) host.onTabGone(this@SiteTab, detail.didCrash())
             return true
         }
     }
@@ -568,7 +572,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
 
         /** Links that want a new window follow the same rules as any other link. */
         override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
-            if (!isUserGesture || !host.isShown(this@SiteTab)) return false
+            if (!isCurrent() || !isUserGesture || !host.isShown(this@SiteTab)) return false
             gate.onWindow()
             popup?.destroy()
             // The new window belongs to the page that opened it, so to the same storage.
@@ -612,7 +616,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     // ── downloads ────────────────────────────────────────────────────
 
     private fun download(url: String, userAgent: String?, disposition: String?, type: String?, size: Long) {
-        if (closed) return
+        if (!isCurrent()) return
         failedUrl = url // Not a page to come back to.
         loading = -1
         host.onTabChanged(this)
@@ -638,8 +642,10 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         }
     }
 
-    fun downloadAnswered(file: FileOffer, yes: Boolean) =
+    fun downloadAnswered(file: FileOffer, yes: Boolean) {
+        if (!isCurrent()) return
         downloads.answer(file, yes).forEach { if (yes) it.start() else it.drop() }
+    }
 
     /**
      * blob: files exist only inside the page. The page is asked to turn one into text, and
@@ -654,12 +660,13 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         fun drop() = web.evaluateJavascript("delete $key", null)
 
         fun finish(failure: Int?) {
+            if (!isCurrent()) return
             drop()
             if (failure != null) host.downloadFailed(failure) else host.saveDataUrl(text.toString(), name)
         }
 
         fun collect(length: Int) {
-            if (closed) return
+            if (!isCurrent()) return
             if (text.length >= length) return finish(null)
             web.evaluateJavascript("$key.d.substr(${text.length}, $BLOB_PIECE)") { result ->
                 val piece = jsText(result)
@@ -668,7 +675,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         }
 
         fun poll(triesLeft: Int) {
-            if (closed) return
+            if (!isCurrent()) return
             web.evaluateJavascript("$key ? $key.s + ':' + ($key.d || '').length : 'bad:0'") { result ->
                 val answer = jsText(result).orEmpty().split(':')
                 when {

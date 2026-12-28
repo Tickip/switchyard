@@ -49,11 +49,16 @@ object Profiles {
     /** The site's own cookies. The result may be used on any thread. */
     fun cookies(site: Site): CookieManager = if (supported) profile(site).cookieManager else CookieManager.getInstance()
 
-    private fun profile(site: Site): Profile = loaded.getOrPut(nameOf(site)) {
-        ProfileStore.getInstance().getOrCreateProfile(nameOf(site)).also {
-            it.cookieManager.setAcceptCookie(true)
-            // A storage name belongs to one origin for good, so this holds for all its sites.
-            guardWorkers(it.serviceWorkerController, Address.origin(site.url), nameOf(site))
+    private fun profile(site: Site): Profile {
+        val name = nameOf(site)
+        // Check even a cached profile. A stale Site must never revive retired storage.
+        check(name !in retired) { "retired site storage" }
+        return loaded.getOrPut(name) {
+            ProfileStore.getInstance().getOrCreateProfile(name).also {
+                it.cookieManager.setAcceptCookie(true)
+                // A storage name belongs to one origin for good, so this holds for all its sites.
+                guardWorkers(it.serviceWorkerController, Address.origin(site.url), name)
+            }
         }
     }
 
@@ -94,7 +99,7 @@ object Profiles {
             return
         }
         prefs.sharedStorageNoticeShown = false
-        removeUnused(sites)
+        removeUnused(prefs)
         if (!prefs.sharedStorageWiped) wipeShared(context, prefs)
     }
 
@@ -102,16 +107,25 @@ object Profiles {
      * Removes the storage of sites that are gone or moved. Android can't delete a profile that
      * was used since the app started; that one is emptied now and deleted at the next start.
      */
-    fun removeUnused(sites: List<Site>) {
+    fun removeUnused(prefs: Prefs) {
         if (!supported) return
-        val used = sites.map { nameOf(it) }.toSet()
-        val store = ProfileStore.getInstance()
-        for (name in store.allProfileNames) {
+        val used = prefs.sites.map { nameOf(it) }.toSet() + prefs.protectedResetStorage.map { PREFIX + it }
+        val (store, names) = try {
+            val store = ProfileStore.getInstance()
+            store to store.allProfileNames
+        } catch (_: Exception) {
+            return // Retry later, without jeopardizing the sites that remain.
+        }
+        for (name in names) {
             if (!name.startsWith(PREFIX) || name in used) continue
             try {
-                store.deleteProfile(name)
-            } catch (_: IllegalStateException) {
-                store.getProfile(name)?.let { empty(it.cookieManager, it.webStorage) {} }
+                try {
+                    if (store.deleteProfile(name)) loaded.remove(name)
+                } catch (_: IllegalStateException) {
+                    store.getProfile(name)?.let { empty(it.cookieManager, it.webStorage) {} }
+                }
+            } catch (_: Exception) {
+                // A failed cleanup must not make the browser unusable on restart.
             }
         }
     }
@@ -127,24 +141,33 @@ object Profiles {
         return null
     }
 
+    internal enum class Retirement { REQUESTED, RESTART_REQUIRED, CLEANUP_FAILED }
+
     /**
-     * Retire exactly this old profile, after the fresh name was saved and its
-     * WebViews closed. Never use the default profile or touch a still-used name.
-     * Android can defer physical deletion to a later process start.
+     * Block stale references and worker requests before consulting ProfileStore.
+     * Detachment is independent of Android's asynchronous physical deletion.
      */
-    internal fun retireStorage(storage: String, sites: List<Site>) {
-        if (!supported || storage.isEmpty() || sites.any { it.storage == storage }) return
-        val store = ProfileStore.getInstance()
+    internal fun retireStorage(storage: String, sites: List<Site>, cleanupAllowed: Boolean): Retirement {
+        if (!supported || storage.isEmpty() || sites.any { it.storage == storage }) return Retirement.CLEANUP_FAILED
         val name = PREFIX + storage
-        if (name !in store.allProfileNames) return
         retired.add(name)
-        try {
-            store.deleteProfile(name)
-            loaded.remove(name)
-        } catch (_: IllegalStateException) {
-            // A profile loaded into this process cannot be deleted. Empty
-            // what this WebView supports, and removeUnused retries at start.
-            store.getProfile(name)?.let { empty(it.cookieManager, it.webStorage) {} }
+        if (!cleanupAllowed) return Retirement.CLEANUP_FAILED
+        return try {
+            val store = ProfileStore.getInstance()
+            if (name !in store.allProfileNames) Retirement.REQUESTED
+            else try {
+                if (store.deleteProfile(name)) {
+                    loaded.remove(name)
+                    Retirement.REQUESTED
+                } else Retirement.CLEANUP_FAILED
+            } catch (_: IllegalStateException) {
+                // A loaded profile cannot be deleted by this process.
+                val profile = store.getProfile(name) ?: return Retirement.CLEANUP_FAILED
+                empty(profile.cookieManager, profile.webStorage) {}
+                Retirement.RESTART_REQUIRED
+            }
+        } catch (_: Exception) {
+            Retirement.CLEANUP_FAILED
         }
     }
 

@@ -6,7 +6,7 @@ internal object SiteDataReset {
     // paused under EditSiteActivity). On destruction the owner clears it.
     var closeTabs: ((Set<String>) -> Unit)? = null
 
-    enum class Result { RESET, UNSUPPORTED, CHANGED, BUSY, FAILED }
+    enum class Result { RESET, RESTART_REQUIRED, CLEANUP_FAILED, UNSUPPORTED, CHANGED, BUSY, FAILED, UNCERTAIN }
 
     fun clear(prefs: Prefs, confirmed: List<Site>): Result {
         if (!Profiles.supported) return Result.UNSUPPORTED
@@ -22,16 +22,20 @@ internal object SiteDataReset {
         } catch (_: Exception) {
             null
         } ?: return Result.FAILED
-        try {
+        val written = try {
             closeTabs?.invoke(ids)
             if (Downloads.hasActive) return Result.BUSY
-            if (!prefs.resetBrowsingData(confirmed, fresh)) return Result.FAILED
+            prefs.resetBrowsingData(confirmed, fresh)
         } catch (_: Exception) {
             return Result.FAILED
         }
-        // Already detached, even when this version of WebView needs a full
-        // process restart before it can finish erasing the old disk contents.
-        runCatching { Profiles.retireStorage(old, prefs.sites) }
-        return Result.RESET
+        if (written == ResetWrite.Result.FAILED) return Result.FAILED
+        if (written == ResetWrite.Result.UNCERTAIN) return Result.UNCERTAIN
+        // Mark retired even if physical cleanup is not safe or Android fails.
+        return when (Profiles.retireStorage(old, prefs.sites, written == ResetWrite.Result.ROTATED)) {
+            Profiles.Retirement.REQUESTED -> Result.RESET
+            Profiles.Retirement.RESTART_REQUIRED -> Result.RESTART_REQUIRED
+            Profiles.Retirement.CLEANUP_FAILED -> Result.CLEANUP_FAILED
+        }
     }
 }

@@ -122,7 +122,7 @@ object SiteChanges {
         prefs.sites = sites
         val left = before.map { it.url } - sites.map { it.url }.toSet()
         if (left.isNotEmpty()) LoginStore(activity).forget { scope -> left.any { scope.isFor(it) } && sites.none { scope.isFor(it.url) } }
-        Profiles.removeUnused(prefs.sites)
+        Profiles.removeUnused(prefs)
         HomeScreen.listChanged(activity, sites)
         FeedKeys(activity).keepOnly(sites)
         Alerts.listChanged(activity, sites)

@@ -19,7 +19,7 @@ class LoginPrompter(private val activity: Activity, private val logins: LoginSto
 
     /** Shows the box for the next waiting login of [tab], unless one is up already. */
     fun showNext(tab: SiteTab) {
-        if (dialog != null || activity.isFinishing) return
+        if (dialog != null || activity.isFinishing || !tab.isCurrent()) return
         val (key, wasWrong) = tab.popupLogins.next() ?: return
         val scope = key.scope
         val secure = Address.isHttps(tab.site.url)
@@ -52,6 +52,10 @@ class LoginPrompter(private val activity: Activity, private val logins: LoginSto
             .setTitle(R.string.login_title)
             .setView(view)
             .setPositiveButton(R.string.login_go) { _, _ ->
+                if (!tab.isCurrent()) {
+                    dialog = null
+                    return@setPositiveButton
+                }
                 val login = Login(user.text.toString(), password.text.toString())
                 if (filled && login == saved && remember.isChecked == remembered) {
                     logins.approve(scope!!, login)

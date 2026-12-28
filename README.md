@@ -172,8 +172,13 @@ only when you allow it for that site.
   other sites. Wait for active downloads to finish first. Saved pop-up logins
   may sign in again: forget them separately if needed. Alert keys, permissions,
   background settings and downloaded files are not removed. Android may need
-  a fully stopped and restarted app to delete the old profile from disk. It
-  cannot safely clear one site in shared-storage mode, so that reset is refused.
+  a fully stopped and restarted app to retry deletion of the old profile from
+  disk. Starting fresh is distinct from confirmed physical deletion. If saving
+  the new profile or restoring the previous list fails, the app protects the old
+  profile against automatic orphan cleanup and tells you the outcome is
+  uncertain. Cleanup can also fail after detachment; old data may then remain
+  on disk. It cannot safely clear one site in shared-storage mode, so that
+  reset is refused.
 - This needs an up-to-date Android System WebView. With an older one all sites
   share one storage, as browsers do for one machine; the app then says so
   once, and permanently in **Settings**.

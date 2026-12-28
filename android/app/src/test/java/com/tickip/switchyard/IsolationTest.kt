@@ -18,6 +18,55 @@ class IsolationTest {
     private fun first(vararg sites: Site) = save(emptyList(), sites.toList())
     private fun List<Site>.names() = map { it.storage }
 
+    @Test fun resetWriteNeverRotatesWithoutDurableProtection() {
+        val operations = mutableListOf<String>()
+        val result = ResetWrite.persist(
+            protect = { operations += "protect"; false },
+            rotate = { operations += "rotate"; true },
+            rollback = { operations += "rollback"; true },
+            unprotect = { operations += "unprotect"; true },
+        )
+        assertEquals(ResetWrite.Result.FAILED, result)
+        assertEquals(listOf("protect"), operations)
+    }
+
+    @Test fun rotationFailureRestoresMemoryAndDiskBeforeReleasingProtection() {
+        var profile = "old"
+        var protected = false
+        val result = ResetWrite.persist(
+            protect = { protected = true; true },
+            // Emulate SharedPreferences.commit: memory changes despite failure.
+            rotate = { profile = "new"; false },
+            rollback = { assertTrue(protected); profile = "old"; true },
+            unprotect = { assertEquals("old", profile); protected = false; true },
+        )
+        assertEquals(ResetWrite.Result.FAILED, result)
+        assertEquals("old", profile)
+        assertFalse(protected)
+    }
+
+    @Test fun uncertainRollbackRetainsProtectionAndDoesNotAuthorizeCleanup() {
+        var protected = false
+        val result = ResetWrite.persist(
+            protect = { protected = true; true },
+            rotate = { throw IllegalStateException("write failed") },
+            rollback = { false },
+            unprotect = { protected = false; true },
+        )
+        assertEquals(ResetWrite.Result.UNCERTAIN, result)
+        assertTrue(protected)
+    }
+
+    @Test fun successfulRotationButUncertainGuardReleaseIsNotFullSuccess() {
+        val result = ResetWrite.persist(
+            protect = { true }, rotate = { true },
+            rollback = { error("must not roll back a committed rotation") },
+            unprotect = { throw IllegalStateException("write failed") },
+        )
+        assertEquals(ResetWrite.Result.ROTATED_PROTECTED, result)
+        assertEquals(ResetWrite.Result.ROTATED, ResetWrite.persist({ true }, { true }, { false }, { true }))
+    }
+
     // ── storage ──────────────────────────────────────────────────────
 
     @Test fun oneStoragePerOrigin() {

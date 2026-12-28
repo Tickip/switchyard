@@ -61,6 +61,27 @@ object SiteStorage {
     }
 }
 
+/** Separate the durable cleanup guard from the write of a fresh profile. */
+internal object ResetWrite {
+    enum class Result { FAILED, UNCERTAIN, ROTATED, ROTATED_PROTECTED }
+
+    fun persist(
+        protect: () -> Boolean,
+        rotate: () -> Boolean,
+        rollback: () -> Boolean,
+        unprotect: () -> Boolean,
+    ): Result {
+        fun attempt(write: () -> Boolean) = try { write() } catch (_: Exception) { false }
+        if (!attempt(protect)) return Result.FAILED
+        if (!attempt(rotate)) {
+            if (!attempt(rollback)) return Result.UNCERTAIN
+            attempt(unprotect) // The old list is durably restored; it can safely be used again.
+            return Result.FAILED
+        }
+        return if (attempt(unprotect)) Result.ROTATED else Result.ROTATED_PROTECTED
+    }
+}
+
 /** What a page may load from. */
 object RequestRule {
     /**

@@ -307,6 +307,18 @@ class EditSiteActivity : Activity() {
                         saved = prefs.site(siteId)
                         say(R.string.clear_site_data_done)
                     }
+                    SiteDataReset.Result.RESTART_REQUIRED -> {
+                        saved = prefs.site(siteId)
+                        say(R.string.clear_site_data_restart)
+                    }
+                    SiteDataReset.Result.CLEANUP_FAILED -> {
+                        saved = prefs.site(siteId)
+                        say(R.string.clear_site_data_cleanup_failed)
+                    }
+                    SiteDataReset.Result.UNCERTAIN -> {
+                        saved = prefs.site(siteId)
+                        say(R.string.clear_site_data_uncertain)
+                    }
                     SiteDataReset.Result.UNSUPPORTED -> say(R.string.clear_site_data_unsupported)
                     SiteDataReset.Result.CHANGED -> say(R.string.clear_site_data_changed)
                     SiteDataReset.Result.BUSY -> say(R.string.clear_site_data_busy)

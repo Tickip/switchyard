@@ -44,16 +44,43 @@ class Prefs(context: Context) {
         if (SiteStorage.sameRevision(this.site(site.id), site)) sp.edit().putString("last_${site.id}", url).apply()
     }
 
+    /** A failed/uncertain preferences write must not authorize orphan cleanup of a profile. */
+    internal val protectedResetStorage: Set<String>
+        get() = sp.getStringSet("reset_cleanup_protected", emptySet()).orEmpty().toSet() + processCleanupProtection
+
     /**
-     * Persist the fresh profile and forget every affected last page in the same edit.
-     * The normal sites setter deliberately preserves a matching origin's old profile.
-     * A failed commit never authorizes deleting that old profile.
+     * Keep a durable cleanup guard through rotation. SharedPreferences.commit can fail
+     * after changing process memory. Restore the previous list and last-page values,
+     * still guarded, before allowing another operation to proceed.
      */
-    internal fun resetBrowsingData(confirmed: List<Site>, fresh: String): Boolean {
-        val reset = SiteStorage.reset(sites, confirmed, fresh) ?: return false
-        val edit = sp.edit().putString("sites", SiteFile.encode(reset))
-        confirmed.forEach { edit.remove("last_${it.id}") }
-        return edit.commit()
+    internal fun resetBrowsingData(confirmed: List<Site>, fresh: String): ResetWrite.Result {
+        val before = sites
+        val reset = SiteStorage.reset(before, confirmed, fresh) ?: return ResetWrite.Result.FAILED
+        val saved = sp.getString("sites", null)
+        val last = confirmed.associate { it.id to sp.getString("last_${it.id}", null) }
+        val old = confirmed.first().storage
+        val protected = protectedResetStorage + old
+        fun guard(names: Set<String>) = sp.edit().putStringSet("reset_cleanup_protected", names).commit()
+        return ResetWrite.persist(
+            protect = { processCleanupProtection += old; guard(protected) },
+            rotate = {
+                val edit = sp.edit().putString("sites", SiteFile.encode(reset))
+                confirmed.forEach { edit.remove("last_${it.id}") }
+                edit.commit()
+            },
+            rollback = {
+                val edit = sp.edit().putString("sites", saved)
+                    .putStringSet("reset_cleanup_protected", protected)
+                last.forEach { (id, value) -> edit.putString("last_$id", value) }
+                edit.commit()
+            },
+            unprotect = {
+                val released = try { guard(protected - old) } catch (_: Exception) { false }
+                if (released) processCleanupProtection -= old
+                else try { guard(protected) } catch (_: Exception) { /* durable guard from before rotation */ }
+                released
+            },
+        )
     }
 
     // ── storage per site ─────────────────────────────────────────────
@@ -79,6 +106,8 @@ class Prefs(context: Context) {
         set(value) = sp.edit().putFloat("button_y", value).apply()
 
     companion object {
+        // Shared by Preferences instances; an uncertain commit cannot release this in-process guard.
+        private val processCleanupProtection = mutableSetOf<String>()
         /** The origins of all sites in the list; read for every request a page makes, on any thread. */
         @Volatile
         var listedOrigins: Set<String> = emptySet()

@@ -289,7 +289,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
             if (loginChanged && (tab.problem is Problem.NeedsLoginPage || tab.problem is Problem.StillLoggedOut)) tab.reload()
         }
         // Once more now its page is closed: it may have stored something since the site was removed.
-        if (gone) Profiles.removeUnused(sites)
+        if (gone) Profiles.removeUnused(prefs)
         dropped.keepOnly(sites)
         val approved = approvedShare
         approvedShare = null
@@ -345,6 +345,8 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     /** Puts [site] on screen where it was left, or at [url], loaded anew if [fresh]; [empty] loads nothing yet. */
     private fun open(site: Site, url: String? = null, fresh: Boolean = false, empty: Boolean = false) {
+        if (!SiteStorage.sameRevision(prefs.site(site.id), site)) return
+        if (tabs[site.id]?.let { !SiteStorage.sameRevision(site, it.site) } == true) forgetTab(site.id)
         val isNew = site.id !in tabs
         val tab = tabFor(site)
         val before = shown
@@ -514,13 +516,14 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     }
 
     private fun acceptHttp(tab: SiteTab, url: String) {
-        val site = prefs.site(tab.site.id)?.takeIf { it.url == tab.site.url } ?: return catchUp()
+        val site = prefs.site(tab.site.id)?.takeIf { tab.isCurrent() && SiteStorage.sameRevision(it, tab.site) } ?: return catchUp()
         prefs.sites = SiteList.put(prefs.sites, site.copy(httpAccepted = true))
         tab.site = prefs.site(site.id)!!
         tab.load(url)
     }
 
     private fun useNewAddress(site: Site, address: String) {
+        if (!SiteStorage.sameRevision(prefs.site(site.id), site)) return
         fun moved(page: String?) = (Address.loginPage(Address.parse(page)?.let { it.path + (it.query?.let { q -> "?$q" } ?: "") } ?: "", address)
             as? Address.LoginPage.Ok)?.url
         val new = site.copy(url = address, loginUrl = moved(site.loginUrl), feedUrl = moved(site.feedUrl))
@@ -587,18 +590,25 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         }
     }
 
-    override fun canAsk(tab: SiteTab) = onScreen && shown === tab && !fullscreen.isShowing &&
+    override fun canAsk(tab: SiteTab) = onScreen && shown === tab && tab.isCurrent() && !fullscreen.isShowing &&
         !links.isUp && !prompter.isUp && !picker.isUp && !pageTools.isMenuUp && positionDialog?.isShowing != true && appNotice?.isShowing != true
 
     override fun askToOpen(tab: SiteTab, siteId: String?, uri: Uri) {
         val url = uri.toString()
         val target = siteId?.let { prefs.site(it) ?: return }
-        links.ask(tab.site.name, target?.name, url) { if (target != null) open(target, url) else openOutside(uri) }
+        links.ask(tab.site.name, target?.name, url) {
+            if (shown !== tab || !tab.isCurrent()) return@ask
+            if (target != null) {
+                val current = prefs.site(target.id)
+                if (current != null && SiteStorage.sameRevision(current, target)) open(current, url)
+            } else openOutside(uri)
+        }
     }
 
-    override fun askNotes(tab: SiteTab) = links.askNotes(tab.site) { answer ->
+    override fun askNotes(tab: SiteTab) = links.askNotes(tab.site) answer@{ answer ->
+        if (shown !== tab || !tab.isCurrent()) return@answer
         val site = prefs.site(tab.site.id)
-        if (answer != null && site != null && Address.sameOrigin(site.url, tab.site.url)) {
+        if (answer != null && site != null && SiteStorage.sameRevision(site, tab.site)) {
             prefs.sites = SiteList.put(prefs.sites, site.copy(notes = answer))
             tab.site = prefs.site(site.id)!!
         }
@@ -607,7 +617,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         if (requestCode != REQUEST_NOTIFICATIONS) return
-        askingAndroid?.notesAnswered()
+        askingAndroid?.takeIf { it.isCurrent() }?.notesAnswered()
         askingAndroid = null
     }
 
@@ -666,7 +676,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     }
 
     override fun askLogin(tab: SiteTab) {
-        if (shown === tab && !fullscreen.isShowing && !links.isUp && !pageTools.isMenuUp && positionDialog?.isShowing != true) prompter.showNext(tab)
+        if (shown === tab && tab.isCurrent() && !fullscreen.isShowing && !links.isUp && !pageTools.isMenuUp && positionDialog?.isShowing != true) prompter.showNext(tab)
     }
 
     override fun askDownload(tab: SiteTab) {
@@ -718,7 +728,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     }
 
     override fun download(tab: SiteTab, url: String, name: String, userAgent: String?, mimeType: String?) =
-        Downloads.start(this, tab.site, url, name, userAgent, mimeType)
+        if (tab.isCurrent()) Downloads.start(this, tab.site, url, name, userAgent, mimeType) else Unit
 
     override fun saveDataUrl(dataUrl: String, name: String) = Downloads.saveDataUrl(this, dataUrl, name)
 
