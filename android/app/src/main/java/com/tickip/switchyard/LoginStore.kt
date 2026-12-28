@@ -62,6 +62,12 @@ class LoginStore(context: Context) {
         WebViewDatabase.getInstance(app).clearHttpAuthUsernamePassword()
     }
 
+    /** Destination has no other saved host/port owner; erase only its exact app-owned credentials. */
+    internal fun prepareDestinationCorrection(destination: Address.Parts): CorrectionErase? =
+        PrefsCorrectionErase.prepare(sp, { CorrectionCredentials.loginMatches(it, destination) }) {
+            inUse.forget { CorrectionCredentials.loginMatches(it, destination) }
+        }
+
     private fun remembered(scope: LoginScope): Login? {
         val key = scope.encode()
         val text = sp.getString(key, null)?.let { Vault.open(key, it) } ?: return null // Unreadable: ask again.

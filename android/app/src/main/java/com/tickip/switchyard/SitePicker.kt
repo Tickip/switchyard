@@ -440,8 +440,25 @@ object SiteChanges {
                 return refuse(R.string.address_review_restart)
             // Block before the SharedPreferences memory snapshot can change. If
             // transaction/rollback is uncertain, keep this tombstone until restart.
-            val result = try { prefs.correctLegacyAddress(before, sites, id, fresh) }
-                catch (_: Exception) { ResetWrite.Result.UNCERTAIN }
+            val erases = try {
+                val destination = requireNotNull(Address.parse(new.url))
+                val feed = FeedKeys(activity).prepareAddressCorrection(id)
+                val login = LoginStore(activity).prepareDestinationCorrection(destination)
+                if (feed != null && login != null) CorrectionErases(listOf(feed, login)) else null
+            } catch (_: Exception) { null }
+            val result = if (erases == null) ResetWrite.Result.FAILED else when (erases.clear()) {
+                CorrectionErases.Result.FAILED -> ResetWrite.Result.FAILED
+                CorrectionErases.Result.UNCERTAIN -> ResetWrite.Result.UNCERTAIN
+                CorrectionErases.Result.CLEARED -> {
+                    val saved = try { prefs.correctLegacyAddress(before, sites, id, fresh) }
+                        catch (_: Exception) { ResetWrite.Result.UNCERTAIN }
+                    // Never restore destination grants after an uncertain list write:
+                    // it may already have published the corrected identity. The old
+                    // ciphertext is restored only when the list rollback is confirmed.
+                    if (saved == ResetWrite.Result.FAILED && !erases.restore()) ResetWrite.Result.UNCERTAIN
+                    else saved
+                }
+            }
             AddressReviews.finish(id, result)
             if (result == ResetWrite.Result.UNCERTAIN) closeBrowserTabs?.invoke(setOf(id))
             when (result) {

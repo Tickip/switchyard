@@ -147,6 +147,9 @@ object RequestRule {
      * address any private one: a page from the internet has no business on the home network.
      */
     fun isBlocked(url: String, own: String?, listed: Set<String>): Boolean {
+        // A retired/uncertain source must make no new requests, not merely
+        // requests to the held old/new origin.
+        if (AddressReviews.blocksOrigin(own)) return true
         val scheme = url.substringBefore(':', "").lowercase()
         if (scheme == "content" || scheme == "file") return true
         if ((scheme == "http" || scheme == "https") && !Address.safeNetworkUrl(url)) return true

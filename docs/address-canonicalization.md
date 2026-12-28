@@ -39,7 +39,21 @@
   list writes/exports until a full restart. This applies even if the candidate
   is already visible in SharedPreferences memory. A feed key typed before
   correction confirmation is discarded; enter it only after the new
-  identity is confirmed saved.
+  identity is confirmed saved. Before publishing the new identity, clear
+  every encrypted alert key for the corrected entry ID (including stale
+  keys for previously used destinations) and every app-owned encrypted
+  HTTP login at its destination host/port. The existing login scope lacks
+  scheme, so any other saved same host/port owner, even on the opposite
+  scheme, blocks correction. Unknown overlapping legacy identities are
+  refused rather than guessing. Only scoped encrypted values are erased;
+  no password is decoded, copied or moved, and no global WebView auth
+  database is cleared. Both erasures must durably commit first. A confirmed
+  list rollback may restore the encrypted snapshots at their original keys;
+  an uncertain list write never restores destination credentials because the
+  new identity may already be durable. A process interruption can therefore
+  leave those credentials erased even while the old entry remains; re-enter
+  them only after reviewing the confirmed saved identity. Old profile data
+  remains attached/protected; no profile deletion is requested on failure.
 - Complete private backup retains every original entry. Format-1 import
   with a previously accepted address/endpoint that would be rekeyed or
   refused now is rejected before generating IDs or offering replacement.

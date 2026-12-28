@@ -177,6 +177,7 @@
     <string name="address_review_row">%1$s - Review address</string>
     <string name="address_review_text">This older address does not match the canonical destination used by the browser. It is kept in your list and private backup, but will not be opened or checked automatically. Review it in Edit site. Nothing has been moved or merged.</string>
     <string name="address_review_invalid">Enter a valid address. For an IPv4 address, use four ordinary decimal numbers separated by dots.</string>
+    <string name="address_review_credential_collision">A saved entry has an ambiguous credential identity. Nothing was changed. Resolve the conflicting entry before correcting this address.</string>
     <string name="address_review_unsupported">This WebView uses shared browsing storage. A corrected identity cannot be guaranteed fresh, so nothing was changed. Update Android System WebView and Chrome, then fully restart Switchyard before reviewing this address.</string>
     <string name="address_review_save_failed">The address could not be saved with fresh storage. No profile deletion was requested.</string>
     <string name="address_review_restart">The address change could not be confirmed. Fully stop Switchyard in Android settings, then reopen it before using this site or changing the saved list.</string>

@@ -58,6 +58,24 @@ class AddressChangesTest {
             AddressChanges.refusal(listOf(legacy, already), listOf(canonical, already), approval, true))
     }
 
+    @Test fun destinationLoginScopeCannotShareHostAndPortAcrossSchemes() {
+        val wrongScheme = Site("opposite", "Other account", "https://[::1]:80/", storage = "different")
+        assertFalse(Address.sameOrigin(canonical.url, wrongScheme.url))
+        assertEquals(AddressChanges.Refusal.COLLISION, AddressChanges.refusal(
+            listOf(legacy, wrongScheme), listOf(canonical, wrongScheme), approval, true))
+        val otherLegacy = wrongScheme.copy(url = "https://[0:0:0:0:0:0:0:1]:80/")
+        assertEquals(AddressChanges.Refusal.COLLISION, AddressChanges.refusal(
+            listOf(legacy, otherLegacy), listOf(canonical, otherLegacy), approval, true))
+        val otherPort = wrongScheme.copy(url = "https://[::1]:81/")
+        assertNull(AddressChanges.refusal(listOf(legacy, otherPort), listOf(canonical, otherPort), approval, true))
+        val unknownAlias = wrongScheme.copy(url = "http://[1:2]/")
+        assertEquals(AddressChanges.Refusal.AMBIGUOUS_CREDENTIAL, AddressChanges.refusal(
+            listOf(legacy, unknownAlias), listOf(canonical, unknownAlias), approval, true))
+        val ambiguous = ordinary.copy(id = legacy.id + "|different")
+        assertEquals(AddressChanges.Refusal.AMBIGUOUS_CREDENTIAL, AddressChanges.refusal(
+            listOf(legacy, ambiguous), listOf(canonical, ambiguous), approval, true))
+    }
+
     @Test fun priorTypedFeedKeyIsNeverBoundByAddressCorrection() {
         assertNull(AddressChanges.keyForSave(correcting = true, typed = "old-typed-value"))
         assertNull(AddressChanges.keyForSave(correcting = false, typed = null))

@@ -82,5 +82,11 @@ class FeedKeys(context: Context) {
         if (left.isNotEmpty()) sp.edit().apply { left.forEach { remove(it) } }.apply()
     }
 
+    /** All previous keys of this ID, including orphan keys at the proposed destination. */
+    internal fun prepareAddressCorrection(id: String): CorrectionErase? {
+        if (id.isEmpty() || '|' in id) return null
+        return PrefsCorrectionErase.prepare(sp, { CorrectionCredentials.feedMatches(it, id) })
+    }
+
     fun forgetAll() = sp.edit().clear().apply()
 }

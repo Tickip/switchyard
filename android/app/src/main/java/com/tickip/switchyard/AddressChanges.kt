@@ -2,7 +2,7 @@ package com.tickip.switchyard
 
 /** Preflight every origin-changing list mutation, including redirects and imported lists. */
 internal object AddressChanges {
-    enum class Refusal { UNSAFE, COLLISION, REVIEW_REQUIRED, SHARED_STORAGE }
+    enum class Refusal { UNSAFE, COLLISION, REVIEW_REQUIRED, SHARED_STORAGE, AMBIGUOUS_CREDENTIAL }
 
     fun refusal(before: List<Site>, after: List<Site>, reviewed: Set<String>, profilesSupported: Boolean): Refusal? {
         val old = before.associateBy { it.id }
@@ -19,6 +19,29 @@ internal object AddressChanges {
             if (correcting) {
                 if (!profilesSupported) return Refusal.SHARED_STORAGE
                 if (site.id !in reviewed || Address.sameOrigin(was?.url, site.url)) return Refusal.REVIEW_REQUIRED
+                val all = before + after
+                // Feed-key owners use a delimiter; a malformed overlapping ID
+                // must never authorize guessing which encrypted keys to erase.
+                if (site.id.isEmpty() || '|' in site.id || all.any {
+                        it.id != site.id && it.id.startsWith(site.id + "|")
+                    }) return Refusal.AMBIGUOUS_CREDENTIAL
+                val to = Address.parse(site.url) ?: return Refusal.UNSAFE
+                // The existing LoginScope has no scheme. Do not clear or
+                // reactivate another saved entry's same host/port credentials,
+                // even if one endpoint is HTTPS and the other HTTP.
+                if (all.any { other ->
+                        other.id != site.id && Address.protectedOrigins(other.url).any { origin ->
+                            Address.parse(origin)?.let { it.host == to.host && it.port == to.port } == true
+                        }
+                    }) return Refusal.COLLISION
+                // Where the bounded parser cannot establish another legacy
+                // endpoint's canonical identity at this port, do not guess
+                // whether a destination credential has another owner.
+                if (all.any { other ->
+                        other.id != site.id && other.requiresAddressReview &&
+                            Address.protectedOrigins(other.url).size < 2 &&
+                            Address.parse(other.url)?.port == to.port
+                    }) return Refusal.AMBIGUOUS_CREDENTIAL
             }
             if (Address.origin(was?.url) != origin && byOrigin[origin].orEmpty().any {
                     it.id != site.id && (correcting || it.requiresAddressReview)
@@ -64,4 +87,5 @@ internal fun AddressChanges.Refusal.messageRes(): Int = when (this) {
     AddressChanges.Refusal.COLLISION -> R.string.address_review_collision
     AddressChanges.Refusal.REVIEW_REQUIRED -> R.string.address_review_text
     AddressChanges.Refusal.SHARED_STORAGE -> R.string.address_review_unsupported
+    AddressChanges.Refusal.AMBIGUOUS_CREDENTIAL -> R.string.address_review_credential_collision
 }
