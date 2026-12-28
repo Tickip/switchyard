@@ -58,6 +58,13 @@ class AddressChangesTest {
             AddressChanges.refusal(listOf(legacy, already), listOf(canonical, already), approval, true))
     }
 
+    @Test fun priorTypedFeedKeyIsNeverBoundByAddressCorrection() {
+        assertNull(AddressChanges.keyForSave(correcting = true, typed = "old-typed-value"))
+        assertNull(AddressChanges.keyForSave(correcting = false, typed = null))
+        // Only a subsequent, deliberate edit after confirmed persistence can supply a key.
+        assertEquals("freshly-entered", AddressChanges.keyForSave(correcting = false, typed = "freshly-entered"))
+    }
+
     @Test fun cannotIntroduceAnUnreviewedAliasAsANewSite() {
         assertEquals(AddressChanges.Refusal.UNSAFE, AddressChanges.refusal(emptyList(), listOf(legacy), emptySet(), true))
         // Reordering/grouping a valid existing quarantine remains possible without opening it.

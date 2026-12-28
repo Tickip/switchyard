@@ -31,7 +31,15 @@
   obtained through legacy aliases: quarantine is not proof that such
   pre-existing shared sessions were revoked. A reviewed correction reserves
   a verified unused profile name and uses durable cleanup protection and
-  commit/rollback before requesting any old-profile cleanup.
+  commit/rollback before requesting any old-profile cleanup. The exact row
+  and both origin spellings are inactive before the write and stay inactive
+  until a confirmed result. If commit and rollback are uncertain, the old
+  profile stays protected; the process refuses opening, probing, downloads,
+  explicit browser handoff or another correction for that identity, and
+  list writes/exports until a full restart. This applies even if the candidate
+  is already visible in SharedPreferences memory. A feed key typed before
+  correction confirmation is discarded; enter it only after the new
+  identity is confirmed saved.
 - Complete private backup retains every original entry. Format-1 import
   with a previously accepted address/endpoint that would be rekeyed or
   refused now is rejected before generating IDs or offering replacement.
@@ -47,6 +55,15 @@ redirect, HTTP connection and authentication retry require that same
 guard, without silently normalizing an incoming authority. Runtime HTTP origin comparisons operate
 only on the accepted canonical subset; untrusted unsupported authority
 spellings fail closed instead of bypassing a listed-origin guard.
+
+The app-managed HTTP download and probe code checks every controllable
+request/redirect hop before cookies or credentials. This is not a guarantee
+about all WebView renderer requests: Android documents that
+`shouldInterceptRequest` receives the initial resource URL rather than each
+redirected subresource URL. The app does not gain per-hop renderer visibility
+from this parser; associated renderer redirect restrictions remain a
+separate limitation. Synthetic download redirect tests cover the app-managed
+path only, not arbitrary subresource redirects inside Chromium.
 
 ## Tests and remaining limits
 

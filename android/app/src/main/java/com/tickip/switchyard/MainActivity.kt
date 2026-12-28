@@ -520,7 +520,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         var gone = false
         for ((id, tab) in tabs.toMap()) {
             val site = sites.firstOrNull { it.id == id }
-            if (site == null || site.requiresAddressReview || site.externalBrowser || site.url != tab.site.url || site.storage != tab.site.storage) {
+            if (site == null || site.addressInactive || site.externalBrowser || site.url != tab.site.url || site.storage != tab.site.storage) {
                 forgetTab(id)
                 gone = true
                 continue
@@ -563,7 +563,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     }
 
     private fun reviveBackground() {
-        for (site in prefs.sites.filter { !it.externalBrowser && !it.requiresAddressReview && it.id in revive && it.background && it.id !in tabs }) {
+        for (site in prefs.sites.filter { !it.externalBrowser && !it.addressInactive && it.id in revive && it.background && it.id !in tabs }) {
             val tab = tabFor(site)
             recent.mark(site.id)
             start(tab)
@@ -573,7 +573,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     /** The site's tab, made if need be; out of sight and with nothing in it yet. */
     private fun tabFor(site: Site): SiteTab = tabs.getOrPut(site.id) {
-        check(!site.externalBrowser && !site.requiresAddressReview) { "inactive site" }
+        check(!site.externalBrowser && !site.addressInactive) { "inactive site" }
         SiteTab(this, site, prefs, this).also {
             it.web.visibility = View.GONE
             pages.addView(it.web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -594,7 +594,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         val current = prefs.site(site.id) ?: return
         if (!SiteStorage.sameRevision(current, site)) return
         if (tabs[current.id]?.let { !SiteStorage.sameRevision(current, it.site) } == true) forgetTab(current.id)
-        if (current.externalBrowser || current.requiresAddressReview) {
+        if (current.externalBrowser || current.addressInactive) {
             // All callers, including shares, shortcuts, alerts and website links,
             // can only show the browser-mode choice. An outside launch always
             // requires a separate explicit action, never the supplied URL.
@@ -692,6 +692,10 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         swipe.isEnabled = tab != null && problem == null && tab.site.pullToRefresh
         val inactive = if (tab == null) prefs.site(prefs.currentId) else null
         when {
+            tab == null && inactive != null && AddressReviews.blocks(inactive.id) -> showNotice(
+                getString(R.string.address_review_title, inactive.name), getString(R.string.address_review_restart),
+                R.string.open_list to { picker.show() },
+            )
             tab == null && inactive?.requiresAddressReview == true -> showNotice(
                 getString(R.string.address_review_title, displayLabel(inactive.name)), getString(R.string.address_review_text),
                 R.string.edit_site to { edit(inactive) }, R.string.open_list to { picker.show() },
@@ -859,6 +863,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     }
 
     private fun acceptHttp(tab: SiteTab, url: String) {
+        if (AddressReviews.uncertain) return sayBlocked(R.string.address_review_restart)
         val site = prefs.site(tab.site.id)?.takeIf { tab.isCurrent() && SiteStorage.sameRevision(it, tab.site) } ?: return catchUp()
         prefs.sites = SiteList.put(prefs.sites, site.copy(httpAccepted = true))
         tab.site = prefs.site(site.id)!!
@@ -955,6 +960,11 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     override fun askNotes(tab: SiteTab) = links.askNotes(tab.site) answer@{ answer ->
         if (shown !== tab || !tab.isCurrent()) return@answer
         val site = prefs.site(tab.site.id)
+        if (answer != null && AddressReviews.uncertain) {
+            sayBlocked(R.string.address_review_restart)
+            tab.notesAnswered()
+            return@answer
+        }
         if (answer != null && site != null && SiteStorage.sameRevision(site, tab.site)) {
             prefs.sites = SiteList.put(prefs.sites, site.copy(notes = answer))
             tab.site = prefs.site(site.id)!!
@@ -1014,7 +1024,8 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     override fun openOutside(uri: Uri) {
         val scheme = uri.scheme?.lowercase()
-        if ((scheme == "http" || scheme == "https") && !Address.safeNetworkUrl(uri.toString())) {
+        if ((scheme == "http" || scheme == "https") &&
+            (!Address.safeNetworkUrl(uri.toString()) || AddressReviews.blocksOrigin(Address.origin(uri.toString())))) {
             sayBlocked(R.string.bad_address)
             return
         }

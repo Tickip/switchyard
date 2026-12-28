@@ -13,6 +13,9 @@ class Prefs(context: Context) {
     var sites: List<Site>
         get() = SiteFile.decode(sp.getString("sites", null))
         set(value) {
+            // Never make an uncertain in-memory candidate durable through an
+            // unrelated reorder, permission, or list write before restart.
+            if (AddressReviews.uncertain) return
             val before = sites
             val named = SiteStorage.assign(before, NotePermission.afterChange(before, value)) { UUID.randomUUID().toString().take(8) }
             val edit = sp.edit().putString("sites", SiteFile.encode(named))
@@ -45,7 +48,7 @@ class Prefs(context: Context) {
         sp.getString("last_${site.id}", null)?.takeIf { Address.safeNetworkUrl(it) && Address.sameOrigin(it, site.url) } ?: site.url
 
     fun setLastPage(site: Site, url: String) {
-        if (SiteStorage.sameRevision(this.site(site.id), site) && Address.safeNetworkUrl(url) && Address.sameOrigin(url, site.url)) sp.edit().putString("last_${site.id}", url).apply()
+        if (!AddressReviews.blocks(site.id) && SiteStorage.sameRevision(this.site(site.id), site) && Address.safeNetworkUrl(url) && Address.sameOrigin(url, site.url)) sp.edit().putString("last_${site.id}", url).apply()
     }
 
     /** A failed/uncertain preferences write must not authorize orphan cleanup of a profile. */
@@ -58,6 +61,7 @@ class Prefs(context: Context) {
      * still guarded, before allowing another operation to proceed.
      */
     internal fun resetBrowsingData(confirmed: List<Site>, fresh: String): ResetWrite.Result {
+        if (AddressReviews.uncertain) return ResetWrite.Result.FAILED
         val before = sites
         val reset = SiteStorage.reset(before, confirmed, fresh) ?: return ResetWrite.Result.FAILED
         return writeProtectedList(before, reset, confirmed.map { it.id }, confirmed.first().storage)

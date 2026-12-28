@@ -151,6 +151,7 @@ object RequestRule {
         if (scheme == "content" || scheme == "file") return true
         if ((scheme == "http" || scheme == "https") && !Address.safeNetworkUrl(url)) return true
         val origin = Address.origin(url) ?: return false
+        if (AddressReviews.blocksOrigin(origin)) return true
         if (origin == own) return false
         return origin in listed || (own != null && PrivateHost.isIn(url) && !PrivateHost.isIn(own))
     }

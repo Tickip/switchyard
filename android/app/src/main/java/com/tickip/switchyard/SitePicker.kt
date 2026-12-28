@@ -193,6 +193,7 @@ class SitePicker(private val activity: Activity, private val prefs: Prefs, priva
                 typeface = if (current) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             }
             val address = when {
+                AddressReviews.blocks(site.id) -> activity.getString(R.string.address_review_restart_row, activity.displayAddress(Address.display(site.url)))
                 site.requiresAddressReview -> activity.getString(R.string.address_review_row, activity.displayAddress(Address.display(site.url)))
                 site.externalBrowser -> activity.getString(R.string.external_browser_row, activity.displayAddress(Address.display(site.url)))
                 else -> activity.displayAddress(Address.display(site.url))
@@ -270,6 +271,10 @@ class SitePicker(private val activity: Activity, private val prefs: Prefs, priva
                 .setPositiveButton(R.string.save, null)
                 .setNegativeButton(R.string.cancel, null))
             box.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (AddressReviews.uncertain) {
+                    field.error = activity.getString(R.string.address_review_restart)
+                    return@setOnClickListener
+                }
                 val before = prefs.sites
                 val latest = before.firstOrNull { it.id == site.id } ?: run { box.dismiss(); refresh(); return@setOnClickListener }
                 val cleaned = Site.cleanGroup(field.text.toString())
@@ -295,6 +300,10 @@ class SitePicker(private val activity: Activity, private val prefs: Prefs, priva
 
         private fun saveOrder(before: List<Site>, after: List<Site>, id: String) {
             if (before == after) return
+            if (AddressReviews.uncertain) {
+                android.widget.Toast.makeText(activity, R.string.address_review_restart, android.widget.Toast.LENGTH_LONG).show()
+                return
+            }
             prefs.sites = after // Order alone cannot increase list size, change ids, or change credentials.
             refresh()
             val position = after.indexOfFirst { it.id == id }
@@ -413,6 +422,7 @@ object SiteChanges {
             android.widget.Toast.makeText(activity, message, android.widget.Toast.LENGTH_LONG).show()
             return false
         }
+        if (AddressReviews.uncertain) return refuse(R.string.address_review_restart)
         AddressChanges.refusal(before, sites, reviewed, Profiles.supported)?.let { return refuse(it.messageRes()) }
         val previous = before.associateBy { it.id }
         val correcting = sites.filter { candidate ->
@@ -424,8 +434,16 @@ object SiteChanges {
             // Don't rotate or clean up an old profile until the new identity is durable.
             val fresh = try { Profiles.freshStorage(before) } catch (_: Exception) { null }
                 ?: return refuse(R.string.address_review_save_failed)
+            val old = previous.getValue(id)
+            val new = correcting.single()
+            if (!AddressReviews.begin(id, Address.protectedOrigins(old.url) + Address.protectedOrigins(new.url)))
+                return refuse(R.string.address_review_restart)
+            // Block before the SharedPreferences memory snapshot can change. If
+            // transaction/rollback is uncertain, keep this tombstone until restart.
             val result = try { prefs.correctLegacyAddress(before, sites, id, fresh) }
                 catch (_: Exception) { ResetWrite.Result.UNCERTAIN }
+            AddressReviews.finish(id, result)
+            if (result == ResetWrite.Result.UNCERTAIN) closeBrowserTabs?.invoke(setOf(id))
             when (result) {
                 ResetWrite.Result.FAILED -> return refuse(R.string.address_review_save_failed)
                 ResetWrite.Result.UNCERTAIN -> return refuse(R.string.address_review_save_uncertain)
@@ -435,7 +453,7 @@ object SiteChanges {
             }
         } else prefs.sites = sites
         val persisted = prefs.sites
-        closeBrowserTabs?.invoke(persisted.filter { it.externalBrowser || it.requiresAddressReview }.mapTo(mutableSetOf()) { it.id })
+        closeBrowserTabs?.invoke(persisted.filter { it.externalBrowser || it.addressInactive }.mapTo(mutableSetOf()) { it.id })
         val left = before.map { it.url } - persisted.map { it.url }.toSet()
         if (left.isNotEmpty()) LoginStore(activity).forget { scope -> left.any { scope.isFor(it) } && persisted.none { scope.isFor(it.url) } }
         Profiles.removeUnused(prefs)

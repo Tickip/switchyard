@@ -23,6 +23,7 @@ sealed class Route {
             val scheme = url.substringBefore(':', "").lowercase()
             if ((scheme == "http" || scheme == "https") && !Address.safeNetworkUrl(url)) return Block
             val origin = Address.origin(url)
+            if (AddressReviews.blocksOrigin(origin)) return Block
             if (origin == null) {
                 return when {
                     scheme in inPage -> Stay
@@ -41,7 +42,7 @@ sealed class Route {
         fun owner(url: String, sites: List<Site>): Site? {
             if (!Address.safeNetworkUrl(url)) return null
             val target = Address.parse(url) ?: return null
-            val onOrigin = sites.filter { !it.requiresAddressReview && Address.origin(it.url) == target.origin }
+            val onOrigin = sites.filter { !it.addressInactive && Address.origin(it.url) == target.origin }
             return onOrigin.filter { covers(Address.parse(it.url)!!.path, target.path) }
                 .maxByOrNull { Address.parse(it.url)!!.path.trimEnd('/').length }
                 ?: onOrigin.firstOrNull()

@@ -337,6 +337,13 @@ class EditSiteActivity : Activity() {
     /** A stored alias is never rewritten merely by editing its other settings. */
     private fun saveReviewed(next: (Site) -> Unit) {
         val old = saved
+        if (AddressReviews.uncertain) {
+            findViewById<TextView>(R.id.error).apply {
+                setText(R.string.address_review_restart)
+                visibility = View.VISIBLE
+            }
+            return
+        }
         if (old?.requiresAddressReview != true) {
             save()?.let(next)
             return
@@ -359,6 +366,9 @@ class EditSiteActivity : Activity() {
                 Address.parse(old.url)?.base ?: old.url, Address.parse(corrected)!!.base))
             .setPositiveButton(R.string.address_review_confirm) { _, _ ->
                 if (prefs.site(old.id) == old && Address.normalize(address.text.toString()) == corrected) {
+                    // A key typed while the old identity was on screen cannot
+                    // be rebound by the address-change confirmation.
+                    feedKey.text.clear()
                     save(reviewedLegacy = true)?.let(next)
                 }
             }
@@ -393,11 +403,11 @@ class EditSiteActivity : Activity() {
         }
         val feed = Address.loginPage(feedAddress.text.toString(), url)
         val feedUrl = (feed as? Address.LoginPage.Ok)?.url
-        val key = feedKey.text.toString().takeIf { it.isNotBlank() }?.let { FeedKey.clean(it) }
+        val key = AddressChanges.keyForSave(correcting, feedKey.text.toString().takeIf { it.isNotBlank() }?.let { FeedKey.clean(it) })
         if (alertFeed.isChecked) {
             if (feed == Address.LoginPage.OtherSite) return say(getString(R.string.feed_elsewhere, displayAddress(Address.parse(url)!!.base)))
             if (feedUrl == null) return say(getString(R.string.feed_bad_address))
-            if (key == null && feedKey.text.isNotBlank()) return say(getString(R.string.feed_bad_key))
+            if (!correcting && key == null && feedKey.text.isNotBlank()) return say(getString(R.string.feed_bad_key))
         }
         val sites = prefs.sites
         val id = old?.id ?: Prefs.newId()
@@ -444,6 +454,7 @@ class EditSiteActivity : Activity() {
         pickedPicture = null
         keepSavedPicture = true
         saved = persisted
+        if (correcting) feedKey.text.clear()
         baseline = SiteEditRevision.fingerprint(persisted)
         updateIcon()
         notes.check(noteChoices.getValue(persisted.notes))
@@ -467,7 +478,7 @@ class EditSiteActivity : Activity() {
     // ── alerts ───────────────────────────────────────────────────────
 
     private fun checkNow(site: Site) {
-        if (site.requiresAddressReview) return findViewById<TextView>(R.id.alert_status).setText(R.string.address_review_text)
+        if (site.addressInactive) return findViewById<TextView>(R.id.alert_status).setText(if (AddressReviews.blocks(site.id)) R.string.address_review_restart else R.string.address_review_text)
         if (site.needsHttpYes) return findViewById<TextView>(R.id.alert_status).setText(R.string.http_alerts_wait)
         val button = findViewById<Button>(R.id.check_now)
         button.isEnabled = false

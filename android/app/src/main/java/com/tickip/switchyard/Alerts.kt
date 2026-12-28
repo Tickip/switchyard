@@ -149,7 +149,7 @@ object Alerts {
     fun check(context: Context, stopped: AtomicBoolean = AtomicBoolean(), retryLogin: String? = null) = synchronized(round) {
         val prefs = Prefs(context)
         val logins = LoginStore(context)
-        val sites = prefs.sites.filterNot { it.needsHttpYes || it.requiresAddressReview }
+        val sites = prefs.sites.filterNot { it.needsHttpYes || it.addressInactive }
         val active = sites.filter { it.hasAlerts }
         if (active.isEmpty()) return@synchronized
         val probe = SiteProbe(

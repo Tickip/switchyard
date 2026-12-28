@@ -6,7 +6,7 @@ internal object BrowserOpening {
 
     /** Prefer the origin's home page. A path/query/fragment is separate and needs explicit consent. */
     fun offer(site: Site): Offer? {
-        if (site.requiresAddressReview) return null
+        if (site.addressInactive) return null
         val parts = Address.parse(site.url) ?: return null
         if (parts.hasUser) return null
         val root = SharedLink.url(parts.base + "/") ?: return null

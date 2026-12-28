@@ -91,7 +91,7 @@ object Downloads {
     fun start(context: Context, site: Site, url: String, name: String, userAgent: String?, mimeType: String?) {
         app = context.applicationContext
         val current = Prefs(context).site(site.id)
-        if (!SiteStorage.sameRevision(current, site) || current?.externalBrowser == true ||
+        if (!SiteStorage.sameRevision(current, site) || current?.externalBrowser == true || current?.addressInactive == true ||
             !DownloadRules.allowedHop(url, site.url, Prefs.listedOrigins)) {
             return tell(context.getString(R.string.download_other_site, name), ok = false)
         }
@@ -256,7 +256,7 @@ object Downloads {
 
     private fun allowedHop(url: String, from: Source): Boolean {
         val current = Prefs(app).site(from.site.id)
-        return SiteStorage.sameRevision(current, from.site) && current?.externalBrowser != true &&
+        return SiteStorage.sameRevision(current, from.site) && current?.externalBrowser != true && current?.addressInactive != true &&
             DownloadRules.allowedHop(url, from.siteUrl, Prefs.listedOrigins)
     }
 

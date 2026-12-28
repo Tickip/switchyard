@@ -113,6 +113,7 @@ class SettingsActivity : Activity() {
     }.apply { isDaemon = true }.start()
 
     private fun previewSanitizedExport() {
+        if (AddressReviews.uncertain) return importRefused(R.string.address_review_restart)
         val sites = prefs.sites
         if (sites.isEmpty()) return toast(R.string.export_empty)
         val button = findViewById<Button>(R.id.export_sanitized_list)
@@ -151,6 +152,7 @@ class SettingsActivity : Activity() {
     }
 
     private fun exportSanitizedTo(uri: Uri, reviewed: SiteFile.SanitizedShare) {
+        if (AddressReviews.uncertain) return importRefused(R.string.address_review_restart)
         val resolver = applicationContext.contentResolver
         inBackground({
             resolver.openOutputStream(uri, "wt")!!.use { it.write(reviewed.text.toByteArray(Charsets.UTF_8)) }
@@ -160,6 +162,7 @@ class SettingsActivity : Activity() {
     }
 
     private fun exportTo(uri: Uri) {
+        if (AddressReviews.uncertain) return importRefused(R.string.address_review_restart)
         val sites = prefs.sites
         val resolver = applicationContext.contentResolver
         inBackground({
@@ -180,6 +183,7 @@ class SettingsActivity : Activity() {
     }
 
     private fun importFrom(uri: Uri) {
+        if (AddressReviews.uncertain) return importRefused(R.string.address_review_restart)
         val resolver = applicationContext.contentResolver
         inBackground({
             val text = resolver.openInputStream(uri)!!.use { readLimited(it) }

@@ -63,11 +63,12 @@ class FeedKeys(context: Context) {
 
     private fun owner(site: Site) = "alerts|${site.id}|${Address.origin(site.url)}"
 
-    fun find(site: Site): String? = sp.getString(owner(site), null)?.let { Vault.open(owner(site), it) }
+    fun find(site: Site): String? = if (site.addressInactive) null else sp.getString(owner(site), null)?.let { Vault.open(owner(site), it) }
 
     fun has(site: Site): Boolean = find(site) != null
 
     fun save(site: Site, key: String): Boolean {
+        if (site.addressInactive) return false
         val sealed = Vault.seal(owner(site), key) ?: return false
         sp.edit().putString(owner(site), sealed).apply()
         return true

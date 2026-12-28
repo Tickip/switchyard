@@ -38,6 +38,9 @@ internal object AddressChanges {
         }
     }
 
+    /** A key typed before reviewing another identity is not consent to bind it to the new one. */
+    fun keyForSave(correcting: Boolean, typed: String?): String? = if (correcting) null else typed
+
     /** An imported file cannot resolve a conflicting quarantined entry implicitly. */
     fun importCollision(before: List<Site>, imported: List<Site>): Boolean {
         val protected = before.filter { it.requiresAddressReview }.flatMap { Address.protectedOrigins(it.url) }.toSet()

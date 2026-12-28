@@ -80,7 +80,7 @@ class SiteProbe(
 
     /** The site's own alerts. No other trouble than the four answers it can give means anything. */
     fun feed(url: String, key: String, identify: Boolean = false): FeedAnswer? {
-        if (!Address.safeNetworkUrl(url)) return null
+        if (!Address.safeNetworkUrl(url) || AddressReviews.blocksOrigin(Address.origin(url))) return null
         return try {
             val answer = get(url.substringBefore('#'), null, key, identify = identify)
             when (answer.code) {
@@ -98,7 +98,7 @@ class SiteProbe(
     }
 
     fun one(url: String, printer: PrinterJob?, identify: Boolean = false): Probe {
-        if (!Address.safeNetworkUrl(url)) return Probe(Seen(Life.SILENT, null))
+        if (!Address.safeNetworkUrl(url) || AddressReviews.blocksOrigin(Address.origin(url))) return Probe(Seen(Life.SILENT, null))
         val at = Address.parse(url) ?: return Probe(Seen(Life.SILENT, null))
         val kind = kindOf(at.host)
         return try {
@@ -153,7 +153,7 @@ class SiteProbe(
 
     /** One request. The body is there only for a 200, when wanted, and when it isn't far too long. */
     private fun get(url: String, authorization: String?, alertsKey: String? = null, wantBody: Boolean = true, identify: Boolean = false): Answer {
-        if (!Address.safeNetworkUrl(url)) throw IOException("unsafe address")
+        if (!Address.safeNetworkUrl(url) || AddressReviews.blocksOrigin(Address.origin(url))) throw IOException("unsafe address")
         val conn = URL(url).openConnection() as HttpURLConnection
         try {
             conn.instanceFollowRedirects = false

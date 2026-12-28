@@ -40,6 +40,7 @@ object Profiles {
 
     /** Gives a brand-new WebView the site's storage. Must come before anything else is done with it. */
     fun attach(web: WebView, site: Site) {
+        check(!site.addressInactive) { "inactive site address" }
         if (supported) {
             profile(site)
             WebViewCompat.setProfile(web, nameOf(site))
@@ -47,7 +48,10 @@ object Profiles {
     }
 
     /** The site's own cookies. The result may be used on any thread. */
-    fun cookies(site: Site): CookieManager = if (supported) profile(site).cookieManager else CookieManager.getInstance()
+    fun cookies(site: Site): CookieManager {
+        check(!site.addressInactive) { "inactive site address" }
+        return if (supported) profile(site).cookieManager else CookieManager.getInstance()
+    }
 
     private fun profile(site: Site): Profile {
         val name = nameOf(site)
