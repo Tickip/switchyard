@@ -48,6 +48,25 @@ class SiteProbeTest {
         assertTrue(asked.isEmpty())
     }
 
+    @Test fun onlyOptedInChecksIdentifyTheApp() {
+        val off = fake { _, _ -> httpCode(200) }
+        val on = fake { _, _ -> httpCode(200) }
+        val marker = SiteIdentity.marker("test")
+        val probe = SiteProbe(marker, { null }, timeoutMs = 2000, identifiedSites = setOf("on"))
+        probe.all(mapOf("off" to off.url, "on" to on.url))
+        probe.feeds(mapOf("off" to (off.url to "key"), "on" to (on.url to "key")))
+        assertEquals(2, off.requests.size)
+        assertEquals(2, on.requests.size)
+        assertTrue(off.requests.none { marker in it.second["user-agent"].orEmpty() })
+        assertTrue(on.requests.all { it.second["user-agent"] == marker })
+        val printer = printer()
+        val withLogin = SiteProbe(marker, { SavedLogin(right, "v1") }, timeoutMs = 2000, identifiedSites = setOf("on"))
+        val found = withLogin.all(mapOf("on" to printer.url), mapOf("on" to fresh()))
+        assertTrue(found.getValue("on").printer is PrinterAnswer.Status)
+        assertTrue(printer.requests.size > 1)
+        assertTrue(printer.requests.all { it.second["user-agent"] == marker })
+    }
+
     @Test fun noAnswerIsSilent() {
         val closed = fake { _, _ -> "" }.also { it.socket.close() }
         assertEquals(Seen(Life.SILENT, NetKind.HOME), probe().one(closed.url, null).seen)

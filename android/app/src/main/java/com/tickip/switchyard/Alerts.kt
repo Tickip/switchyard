@@ -152,7 +152,10 @@ object Alerts {
         val sites = prefs.sites.filterNot { it.needsHttpYes }
         val active = sites.filter { it.hasAlerts }
         if (active.isEmpty()) return@synchronized
-        val probe = SiteProbe("SwitchyardApp/${BuildConfig.VERSION_NAME}", logins::findRemembered)
+        val probe = SiteProbe(
+            SiteIdentity.marker(BuildConfig.VERSION_NAME), logins::findRemembered,
+            identifiedSites = sites.filter { it.identifyApp }.map { it.id }.toSet(),
+        )
         val printers = active.filter { it.alertPrinter }.associate { site ->
             val old = state(context, site)
             site.id to SiteProbe.PrinterJob(old.refused.takeIf { site.id != retryLogin }, old.printer?.job?.takeIf { old.printer.name != null })

@@ -78,6 +78,21 @@
             style="@style/Hint"
             android:text="@string/pull_intro" />
 
+        <Switch
+            android:id="@+id/identify_app"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:minHeight="48dp"
+            android:text="@string/identify_app_label"
+            android:textColor="@color/text"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            style="@style/Hint"
+            android:text="@string/identify_app_intro" />
+
         <TextView
             style="@style/Label"
             android:labelFor="@id/login_page"

@@ -42,6 +42,7 @@ class EditSiteActivity : Activity() {
             address.setText(site.url)
             login.setText(site.loginUrl ?: "")
             pull.isChecked = site.pullToRefresh
+            identifyApp.isChecked = site.identifyApp
             alertDown.isChecked = site.alertDown
             alertPrinter.isChecked = site.alertPrinter
             alertFeed.isChecked = site.alertFeed
@@ -75,6 +76,7 @@ class EditSiteActivity : Activity() {
     private val address by lazy { findViewById<EditText>(R.id.address) }
     private val login by lazy { findViewById<EditText>(R.id.login_page) }
     private val pull by lazy { findViewById<Switch>(R.id.pull) }
+    private val identifyApp by lazy { findViewById<Switch>(R.id.identify_app) }
     private val alertDown by lazy { findViewById<Switch>(R.id.alert_down) }
     private val alertPrinter by lazy { findViewById<Switch>(R.id.alert_printer) }
 
@@ -138,8 +140,10 @@ class EditSiteActivity : Activity() {
             notes = noteChoices.entries.first { it.value == notes.checkedRadioButtonId }.key,
             background = background.isChecked,
             httpAccepted = old?.httpAccepted == true,
+            identifyApp = identifyApp.isChecked && (old == null || Address.sameOrigin(old.url, url)),
         )
         SiteChanges.listChanged(this, prefs, SiteList.put(sites, site))
+        identifyApp.isChecked = site.identifyApp
         if (old == null) prefs.currentId = site.id
         // The note on this screen said it already.
         if (site.alertPrinter && !LoginStore(this).hasRemembered(url)) Alerts.loginTold(this, site)

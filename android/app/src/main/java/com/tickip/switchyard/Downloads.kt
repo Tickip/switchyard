@@ -39,7 +39,9 @@ object Downloads {
     }
 
     /** The site a download belongs to, and all it may use. */
-    private class Source(val siteUrl: String, val cookies: CookieManager, val logins: LoginStore, val userAgent: String?)
+    private class Source(val site: Site, val cookies: CookieManager, val logins: LoginStore, val userAgent: String?) {
+        val siteUrl: String get() = site.url
+    }
 
     /** An outcome to tell the user about, as a string resource and what to fill in after the name. */
     private class Failure(val messageRes: Int, vararg val args: Any) : Exception()
@@ -76,7 +78,7 @@ object Downloads {
     /** [site] is the one the page belongs to; only its cookies and its login are used. */
     fun start(context: Context, site: Site, url: String, name: String, userAgent: String?, mimeType: String?) {
         val logins = LoginStore(context)
-        val from = Source(site.url, Profiles.cookies(site), logins, userAgent)
+        val from = Source(site, Profiles.cookies(site), logins, userAgent)
         run(context, name) { job -> fetch(job, url, from, mimeType) }
     }
 
@@ -193,7 +195,9 @@ object Downloads {
         conn.useCaches = false
         // As it is: compressed answers would hide the size and could be cut short unnoticed.
         conn.setRequestProperty("Accept-Encoding", "identity")
-        from.userAgent?.let { conn.setRequestProperty("User-Agent", it) }
+        SiteIdentity.download(from.userAgent, BuildConfig.VERSION_NAME, from.site, url)?.let {
+            conn.setRequestProperty("User-Agent", it)
+        }
         if (RequestRule.mayCarryCookies(url, from.siteUrl)) {
             from.cookies.getCookie(url)?.let { conn.setRequestProperty("Cookie", it) }
         }

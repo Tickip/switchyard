@@ -37,6 +37,8 @@
     <string name="address_hint">example.com</string>
     <string name="pull_label">Pull down to refresh</string>
     <string name="pull_intro">Works at the very top of a page. Turn it off if it gets in the way on this site.</string>
+    <string name="identify_app_label">Tell the site it is Switchyard</string>
+    <string name="identify_app_intro">Off by default. Turn it on only if this site needs the app name and version. Other content loaded in its pages may see it too. Changing the site address turns it off if you move to another origin.</string>
     <string name="login_page_label">Login page address (optional)</string>
     <string name="login_page_intro">Only for a site that just says “unauthorized” when you\'re logged out. Switchyard then opens this page for you.</string>
     <string name="login_page_hint">/login</string>
