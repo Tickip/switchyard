@@ -66,6 +66,76 @@ current Kotlin plugin is outside its published fully supported combination
 with this AGP and wrapper; successful builds alone do not establish that
 the combination is supported.
 
+## Offline resolved release-runtime audit
+
+Follow-up: exact Switchyard commit
+`ab4a293e4ce8423d420c483ffa14d2d0bd5dfada`, reviewed December 27, 2026
+(US Central). Two sequential dependency graph queries succeeded (19 seconds
+each) using the already installed Gradle 8.14.3 and JDK 17/Android SDK,
+with signing environment variables unset. No wrapper download,
+APK assembly, signing, test execution or publication. Only the following
+task paths ran, offline, no persistent daemon, one worker:
+
+```sh
+gradle --offline --no-daemon --max-workers=1 :app:dependencies --configuration releaseRuntimeClasspath
+gradle --offline --no-daemon --max-workers=1 -Pfdroid=true :app:dependencies --configuration fdroidReleaseRuntimeClasspath
+```
+
+Both graphs selected the same **15 component coordinates**, including
+Core 1.1.0 in F-Droid transitively through SwipeRefreshLayout and WebKit.
+Annotation requests at 1.0.0/1.1.0 resolved to 1.8.1; Kotlin stdlib 1.7.10
+requests resolved to 2.0.21. There were no unresolved entries. The
+following identifies the exact resolved components and artifact kinds
+observed in the matching cache entries (not a packaged APK inventory).
+Every inspected version-specific POM declared Apache-2.0; WebKit's
+Chromium interfaces carry the additional BSD 3-Clause notice.
+
+| Resolved coordinate | Cached binary kind |
+| --- | --- |
+| org.jetbrains.kotlin:kotlin-stdlib:2.0.21 | JAR |
+| org.jetbrains:annotations:13.0 | JAR |
+| androidx.swiperefreshlayout:swiperefreshlayout:1.1.0 | AAR |
+| androidx.annotation:annotation:1.8.1 | Metadata; resolves annotation-jvm below |
+| androidx.annotation:annotation-jvm:1.8.1 | JAR |
+| androidx.core:core:1.1.0 | AAR |
+| androidx.lifecycle:lifecycle-runtime:2.0.0 | AAR |
+| androidx.lifecycle:lifecycle-common:2.0.0 | JAR |
+| androidx.arch.core:core-common:2.0.0 | JAR |
+| androidx.versionedparcelable:versionedparcelable:1.1.0 | AAR |
+| androidx.collection:collection:1.0.0 | JAR |
+| androidx.interpolator:interpolator:1.0.0 | AAR |
+| androidx.webkit:webkit:1.14.0 | AAR |
+| androidx.annotation:annotation-experimental:1.4.1 | AAR |
+| org.jspecify:jspecify:1.0.0 | JAR |
+
+The exact cache paths contained 14 binaries (7 JARs and 7 AARs), 15 POMs
+and 6 Gradle module metadata files. Their bytes were hashed read-only as
+observations; **none of those 35 local-file hashes are independently
+verified expected values**. Official SHA-256 text endpoints for selected
+Maven Central and Google Maven artifacts were attempted via public source
+lookup but did not return retrievable digest values. No external artifact
+or checksum file was downloaded on the build host. We do not turn
+cached hashes, hash-named directories, or hashes inside cached module
+metadata into a trusted verification baseline. The previously verified
+official distribution/JAR checksums are still the only independently
+verified checksum values in this repository.
+
+License evidence: exact cached POM declarations supplemented by the
+[AndroidX source license](https://android.googlesource.com/platform/frameworks/support/+/androidx-main/LICENSE.txt),
+[Kotlin 2.0.21 license](https://github.com/JetBrains/kotlin/blob/v2.0.21/license/LICENSE.txt),
+[Central Kotlin 2.0.21 metadata](https://central.sonatype.com/artifact/org.jetbrains.kotlin/kotlin-stdlib/2.0.21),
+[JetBrains annotations license](https://github.com/JetBrains/java-annotations/blob/master/LICENSE.txt),
+and [JSpecify 1.0.0 license](https://github.com/jspecify/jspecify/blob/v1.0.0/LICENSE).
+The cached WebKit AAR contains a bundled Apache license and its nested
+classes.jar contains Chromium boundary interface classes; retain the
+separate BSD notice. The POMs and archives are not independently
+authenticated. This audit supplies exact graph/version evidence, not
+a claim of verified bytes, final APK license completeness or a
+vulnerability scan. Debug/test/plugin/lint/classifier graphs and
+actual packaged notices remain unaudited. Both Gradle graph queries
+also warned about deprecated features incompatible with Gradle 9.0;
+do not infer a supported major upgrade.
+
 ## Proposed sequence (separate, reviewed changes)
 
 1. **Establish the current dependency baseline first.** Complete the
@@ -181,10 +251,11 @@ ones. Do not use that as the sole evidence of trust.
    verification proves integrity against a trusted baseline, not safety
    of the code itself.
 
-No verified hashes or resolved dependency graph were accessible in this
-read-only review beyond the checked-in wrapper JAR and publisher's ZIP hash.
-The full dependency verification metadata therefore must not be claimed
-complete, and no fabricated or automatically trusted metadata was committed.
+The follow-up audit above resolves both release-runtime graphs, but no
+dependency-artifact expected hashes beyond the checked-in wrapper JAR and
+publisher's ZIP hash could be independently verified. The full dependency
+verification metadata therefore remains incomplete, and no fabricated or
+automatically trusted metadata was committed.
 
 ## Update review workflow
 
@@ -208,6 +279,7 @@ about update volume and review cadence.
 - [x] Pin the unchanged official Gradle distribution SHA-256.
 - [x] Compare the current tracked wrapper JAR SHA-256 with the official release.
 - [x] Inventory the declared dependencies and checked upstream versions; record compatibility gates.
+- [x] Resolve both exact release-runtime component graphs offline and record cache/license scope.
 - [ ] Verify all resolved artifacts and metadata with a reviewed strict baseline and tamper-failure test.
 - [ ] Complete compatible stable upgrades with CI and on-device WebView checks.
 - [ ] Reconcile complete shipped third-party license/notice inventory.

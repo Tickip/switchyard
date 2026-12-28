@@ -1,30 +1,46 @@
 # Third-party notices
 
-This records the application dependencies declared by the current Android build,
-with the known upstream licenses. Declared versions can differ from those
-selected by Gradle due to transitive dependency resolution. This is not yet a
-complete inventory of either packaged APK; see [dependency verification](tools/dependency-verification.md)
-for the release-runtime and artifact audit that is still required.
+This records the declared and resolved release-runtime application dependencies
+for both the GitHub and opt-in F-Droid variants, with upstream/license metadata
+evidence. The exact offline graph audit at ab4a293 selected the same 15
+components in both variants. It does not establish independent artifact
+integrity or a complete inventory of either packaged APK; see
+[dependency verification](tools/dependency-verification.md).
 
-## AndroidX SwipeRefreshLayout 1.1.0 (declared; Apache License 2.0)
+## AndroidX SwipeRefreshLayout 1.1.0 (Apache License 2.0)
 
 https://developer.android.com/jetpack/androidx/releases/swiperefreshlayout
 
 Copyright The Android Open Source Project. Licensed under the Apache License, Version 2.0:
 https://www.apache.org/licenses/LICENSE-2.0
 
-## AndroidX Core 1.1.0 (declared for GitHub only; Apache License 2.0)
+## AndroidX Core 1.1.0 (Apache License 2.0)
 
 https://developer.android.com/jetpack/androidx/releases/core
 
 Copyright The Android Open Source Project. Licensed under Apache License 2.0
 (link above). Core is declared explicitly for the GitHub APK's update
 FileProvider. The opt-in F-Droid build omits that direct declaration and the
-provider, but may still resolve Core transitively. Confirm the actual
-resolved versions and the licenses of their transitive dependencies in both
-the default and store release runtime classpaths.
+provider, but its release runtime classpath also resolves Core 1.1.0
+transitively through SwipeRefreshLayout and WebKit.
 
-## AndroidX WebKit 1.14.0 (declared; Apache License 2.0)
+## Other resolved AndroidX dependencies (Apache License 2.0)
+
+Both release runtime graphs resolve the following components. Each exact
+cached POM declared Apache-2.0, consistent with the
+[AndroidX source license](https://android.googlesource.com/platform/frameworks/support/+/androidx-main/LICENSE.txt).
+Copyright The Android Open Source Project; this does not replace the
+license/notice review of the actual packaged APK.
+
+- AndroidX Annotation and Annotation JVM 1.8.1 (Annotation selects the JVM artifact)
+- AndroidX Annotation Experimental 1.4.1
+- AndroidX Lifecycle Runtime and Lifecycle Common 2.0.0
+- AndroidX Arch Core Common 2.0.0
+- AndroidX VersionedParcelable 1.1.0
+- AndroidX Collection 1.0.0
+- AndroidX Interpolator 1.0.0
+
+## AndroidX WebKit 1.14.0 (Apache License 2.0)
 
 https://developer.android.com/jetpack/androidx/releases/webkit
 
@@ -57,12 +73,24 @@ the BSD 3-Clause license:
 ## Kotlin standard library (Apache License 2.0)
 
 The Kotlin Gradle plugin adds a standard-library dependency by default, using
-the plugin version (currently 2.0.21). The actual runtime version and any
-associated bundled notices need verification from the resolved release build.
+the plugin version. Both offline release-runtime graphs select 2.0.21;
+associated bundled notices in the actual APK still need verification.
 
 https://kotlinlang.org/docs/gradle-configure-project.html#dependency-on-the-standard-library
 
 https://github.com/JetBrains/kotlin/blob/v2.0.21/license/LICENSE.txt
+
+## JetBrains Java annotations 13.0 (Apache License 2.0)
+
+Resolved transitively through Kotlin stdlib 2.0.21. The exact cached POM
+declares Apache-2.0, consistent with the upstream license:
+https://github.com/JetBrains/java-annotations/blob/master/LICENSE.txt
+
+## JSpecify 1.0.0 (Apache License 2.0)
+
+Resolved transitively through AndroidX WebKit 1.14.0. The versioned upstream
+license and exact cached POM declare Apache-2.0:
+https://github.com/jspecify/jspecify/blob/v1.0.0/LICENSE
 
 ## Build and test dependencies
 
