@@ -554,7 +554,9 @@ in [Android developer verification](#android-developer-verification).
 Update the dated guidance if
 the rollout or requirements have changed.
 
-Bump `versionCode` and `versionName`, commit, push, then run:
+Bump `versionCode` and `versionName`, move the release notes from
+Unreleased in [CHANGELOG.md](CHANGELOG.md) into a dated section such as
+`## 0.4.3 - YYYY-MM-DD`, commit, push, then run:
 
 ```
 export JAVA_HOME=$HOME/jdk-17 ANDROID_HOME=$HOME/android-sdk
@@ -566,9 +568,12 @@ It reads `keystore-b64.txt`, `keystore-password.txt` and `github-token.txt`
 from `~/.config/switchyard-app/`, outside the repository, and never prints
 them. It checks that the APK carries the release certificate (SHA-256
 `ac0135ec1d7dbd7efe2ddc814335e7c341022e018b97f010cad79904da5dbaed`), then
-replaces the `android-latest` release with a fresh one holding
-`switchyard-android.apk` and `version.json`. The dry run needs no token and
-contacts nobody.
+publishes a complete version-specific release (e.g. `v0.4.3`) with the APK,
+`version.json`, SHA-256 checksums and the dated changelog notes. Then it
+refreshes the rolling `android-latest` APK and version metadata without
+changing the URLs installed clients use. The dry run needs no GitHub token
+or GitHub connection; Gradle runs offline and requires cached dependencies
+and the wrapper distribution. See [release history and recovery](tools/release-history.md).
 
 ## License
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build the signed release APK on this machine and publish it, with
-# version.json, to a fresh android-latest release on GitHub (marked Latest).
+# version metadata and checksums, to a permanent version release and rolling
+# android-latest compatibility release on GitHub.
 #
 #   tools/release.sh            build, verify, publish
 #   tools/release.sh --dry-run  build and verify only; needs no token and contacts nobody
@@ -13,11 +14,9 @@
 set -euo pipefail
 
 REPO="Tickip/Switchyard"
-TAG="android-latest"
 APK_NAME="switchyard-android.apk"
 CERT_SHA256="ac0135ec1d7dbd7efe2ddc814335e7c341022e018b97f010cad79904da5dbaed"
 CONFIG_DIR="${SWITCHYARD_CONFIG_DIR:-$HOME/.config/switchyard-app}"
-API="https://api.github.com/repos/$REPO"
 
 DRY_RUN=0
 case "${1:-}" in
@@ -74,9 +73,32 @@ unset KEY_B64
 : "${ANDROID_HOME:=$HOME/android-sdk}"; [ -d "$ANDROID_HOME" ] || die "set ANDROID_HOME to the Android SDK"
 export JAVA_HOME ANDROID_HOME
 export PATH="$JAVA_HOME/bin:$PATH"   # apksigner runs java from PATH
+GRADLE_FLAGS=()
+if [ "$DRY_RUN" = 1 ]; then
+  # The wrapper itself needs a cached distribution, before Gradle can honor --offline.
+  WRAPPER_URL="$(sed -n 's/^distributionUrl=//p' android/gradle/wrapper/gradle-wrapper.properties)"
+  WRAPPER_URL="${WRAPPER_URL//\\:/:}"
+  python3 - "$WRAPPER_URL" "${GRADLE_USER_HOME:-$HOME/.gradle}" <<'CACHE_CHECK'
+import hashlib, pathlib, sys
+url, home = sys.argv[1:]
+filename = url.rsplit("/", 1)[-1]
+if not filename.endswith(".zip"):
+    raise SystemExit("Cannot identify cached Gradle wrapper distribution")
+n = int.from_bytes(hashlib.md5(url.encode()).digest(), "big")
+digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+key = ""
+while n:
+    n, r = divmod(n, 36)
+    key = digits[r] + key
+folder = pathlib.Path(home) / "wrapper" / "dists" / filename[:-4] / key
+if not (folder / (filename + ".ok")).is_file() or not list(folder.glob("gradle-*/bin/gradle")):
+    raise SystemExit("Dry run needs the Gradle wrapper distribution already cached; no download attempted")
+CACHE_CHECK
+  GRADLE_FLAGS+=(--offline)
+fi
 echo "Building assembleRelease at ${HEAD_SHA:0:7} ($BRANCH)..."
 ( cd android && SWITCHYARD_KEYSTORE="$WORK/switchyard.jks" SWITCHYARD_KEYSTORE_PASSWORD="$KEY_PASSWORD" \
-    ./gradlew assembleRelease --no-daemon --console=plain -q )
+    ./gradlew assembleRelease --no-daemon --console=plain -q "${GRADLE_FLAGS[@]}" )
 unset KEY_PASSWORD
 rm -f "$WORK/switchyard.jks"
 
@@ -98,7 +120,7 @@ GRADLE_FILE="android/app/build.gradle.kts"
 VERSION_CODE="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' "$GRADLE_FILE" | head -n1)"
 VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$GRADLE_FILE" | head -n1)"
 [ -n "$VERSION_CODE" ] && [ -n "$VERSION_NAME" ] || die "cannot read versionCode/versionName from $GRADLE_FILE"
-printf '{"versionCode": %s, "versionName": "%s"}\n' "$VERSION_CODE" "$VERSION_NAME" > "$WORK/version.json"
+python3 tools/release_history.py prepare "$WORK" "$VERSION_CODE" "$VERSION_NAME" "$HEAD_SHA" CHANGELOG.md
 echo "version.json: $(cat "$WORK/version.json")"
 
 if [ "$DRY_RUN" = 1 ]; then
@@ -108,58 +130,7 @@ if [ "$DRY_RUN" = 1 ]; then
 fi
 
 # ── publish through the GitHub REST API ──────────────────────────────
-# The token goes in a header file so it never appears on a command line.
-( umask 077; printf 'Authorization: Bearer %s\n' "$GH_TOKEN" > "$WORK/auth-header" )
+# Pass a protected file, not a token argument or environment variable.
+( umask 077; printf '%s' "$GH_TOKEN" > "$WORK/token" )
 unset GH_TOKEN
-gh_api() {  # method url [extra curl args...]; prints the response, or GitHub's error on stderr
-  local method="$1" url="$2"; shift 2
-  rm -f "$WORK/response"
-  if curl --silent --show-error --fail-with-body --location -X "$method" \
-      -H @"$WORK/auth-header" -H "Accept: application/vnd.github+json" \
-      -H "X-GitHub-Api-Version: 2022-11-28" "$@" -o "$WORK/response" "$url"; then
-    cat "$WORK/response"
-  else
-    local rc=$?
-    echo "release.sh: GitHub API $method ${url#https://*/} failed:" >&2
-    cat "$WORK/response" >&2 2>/dev/null || true
-    return "$rc"
-  fi
-}
-json_field() {  # print a top-level field of the JSON on stdin
-  python3 -c 'import json,sys; print(json.load(sys.stdin)[sys.argv[1]])' "$1"
-}
-
-# Start a fresh release each time, so GitHub shows today's date, the version in
-# the title, "Latest" on the repo page, and source code that matches the APK.
-if OLD="$(gh_api GET "$API/releases/tags/$TAG" 2>/dev/null)"; then
-  echo "Removing the previous $TAG release..."
-  gh_api DELETE "$API/releases/$(printf '%s' "$OLD" | json_field id)" >/dev/null
-fi
-gh_api DELETE "$API/git/refs/tags/$TAG" >/dev/null 2>&1 || true   # gone already is fine
-echo "Creating release $TAG for $VERSION_NAME..."
-BODY="$(python3 -c 'import json,sys; print(json.dumps({"tag_name": sys.argv[1], "target_commitish": sys.argv[2],
-  "name": "Switchyard Android " + sys.argv[3], "prerelease": False, "make_latest": "true",
-  "body": "Switchyard Android " + sys.argv[3] + ". Install switchyard-android.apk on your phone, or tap Update in the app."}))' "$TAG" "$HEAD_SHA" "$VERSION_NAME")"
-RELEASE="$(gh_api POST "$API/releases" -H "Content-Type: application/json" --data "$BODY")"
-RELEASE_ID="$(printf '%s' "$RELEASE" | json_field id)"
-UPLOAD_URL="$(printf '%s' "$RELEASE" | json_field upload_url)"
-UPLOAD_URL="${UPLOAD_URL%%\{*}"
-
-# Delete old copies of the two assets.
-gh_api GET "$API/releases/$RELEASE_ID/assets?per_page=100" \
-  | python3 -c 'import json,sys
-for a in json.load(sys.stdin):
-    if a["name"] in sys.argv[1:]: print(a["id"], a["name"])' "$APK_NAME" version.json \
-  | while read -r asset_id asset_name; do
-      echo "Deleting old $asset_name..."
-      gh_api DELETE "$API/releases/assets/$asset_id" >/dev/null
-    done
-
-upload() {  # file name content-type
-  echo "Uploading $2..."
-  gh_api POST "$UPLOAD_URL?name=$2" -H "Content-Type: $3" --data-binary @"$1" >/dev/null
-}
-upload "$WORK/$APK_NAME" "$APK_NAME" application/vnd.android.package-archive
-upload "$WORK/version.json" version.json application/json
-
-echo "Published $VERSION_NAME ($VERSION_CODE) to https://github.com/$REPO/releases/tag/$TAG"
+python3 tools/release_history.py publish "$WORK" "$REPO"
