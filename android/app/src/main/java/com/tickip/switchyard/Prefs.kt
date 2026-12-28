@@ -22,6 +22,10 @@ class Prefs(context: Context) {
             listedOrigins = named.mapNotNull { Address.origin(it.url) }.toSet()
         }
 
+    /** Call only on cold startup, before any sites setter can have staged an asynchronous disk write. */
+    internal fun startupIconFiles(): Set<String>? =
+        try { SiteFile.startupIconFiles(sp.getString("sites", null)) } catch (_: Exception) { null }
+
     /** At start: names the storage of sites saved by a version that had none, and fills [listedOrigins]. */
     fun fillInStorage() {
         val saved = sites

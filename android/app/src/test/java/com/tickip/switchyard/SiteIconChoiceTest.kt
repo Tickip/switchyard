@@ -24,6 +24,14 @@ class SiteIconChoiceTest {
         for (bad in listOf("file:///local", "../other", "a".repeat(63), "A".repeat(64))) assertNull(SiteIconChoice.fileName("test", bad))
     }
 
+    @Test fun pickerDeadlineAndCancellationAreFailClosed() {
+        assertTrue(SiteIconChoice.readAllowed(100, 100, false))
+        assertTrue(SiteIconChoice.readAllowed(100, 15_099, false))
+        assertFalse(SiteIconChoice.readAllowed(100, 15_100, false))
+        assertFalse(SiteIconChoice.readAllowed(100, 99, false))
+        assertFalse(SiteIconChoice.readAllowed(100, 101, true))
+    }
+
     @Test fun strictSourceLimitsAndMagicAllowlist() {
         assertTrue(SiteIconChoice.dimensionsOkay(3000, 4000))
         assertTrue(SiteIconChoice.dimensionsOkay(1, 4096))

@@ -10,11 +10,22 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.net.Uri
+import android.os.CancellationSignal
+import android.os.Handler
+import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.util.AtomicFile
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.nio.ByteBuffer
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -25,23 +36,83 @@ internal object SiteIcons {
     private fun file(context: Context, id: String, ref: String?) =
         SiteIconChoice.fileName(id, ref)?.let { File(folder(context), it) }
 
-    private fun readBounded(input: InputStream, limit: Int): ByteArray? {
+    // One worker and no queue. If an uncooperative provider blocks forever,
+    // never accumulate threads or retain another inaccessible image request.
+    private fun singleWorker(name: String) = ThreadPoolExecutor(
+        0, 1, 15L, TimeUnit.SECONDS, SynchronousQueue<Runnable>(),
+        { task -> Thread(task, name).apply { isDaemon = true } }
+    )
+    private val reader = singleWorker("site-icon")
+    private val descriptorCloser = singleWorker("site-icon-close")
+    private val signalCanceller = singleWorker("site-icon-cancel")
+    private val main = Handler(Looper.getMainLooper())
+
+    private fun readBounded(input: InputStream, limit: Int, allowed: () -> Boolean = { true }): ByteArray? {
         val out = ByteArrayOutputStream()
         val buffer = ByteArray(8192)
-        while (true) {
+        while (allowed()) {
             val n = input.read(buffer)
+            if (!allowed()) return null
             if (n < 0) return out.toByteArray()
             if (n == 0 || out.size() + n > limit || Thread.currentThread().isInterrupted) return null
             out.write(buffer, 0, n)
         }
+        return null
     }
 
-    /** On a worker thread, from one user-selected content URI. Reject other formats and oversized/partial images. */
-    fun pick(context: Context, uri: Uri): ByteArray? = try {
+    class PickJob internal constructor() {
+        private val started = SystemClock.elapsedRealtime()
+        private val cancelled = AtomicBoolean(false)
+        private val signal = CancellationSignal()
+        private val descriptor = AtomicReference<ParcelFileDescriptor?>()
+
+        internal fun active(): Boolean = SiteIconChoice.readAllowed(started, SystemClock.elapsedRealtime(), cancelled.get())
+
+        /** Setting cancelled never blocks the UI. Close and provider cancellation are best effort,
+         * independent, bounded tasks because a remote provider can block those calls too. */
+        fun cancel() {
+            if (!cancelled.compareAndSet(false, true)) return
+            try {
+                SiteIcons.descriptorCloser.execute { runCatching { descriptor.getAndSet(null)?.close() } }
+            } catch (_: RejectedExecutionException) { }
+            try {
+                SiteIcons.signalCanceller.execute { runCatching { signal.cancel() } }
+            } catch (_: RejectedExecutionException) { }
+        }
+
+        internal fun read(context: Context, uri: Uri): ByteArray? {
+            if (!active()) return null
+            return try {
+                val file = context.contentResolver.openFileDescriptor(uri, "r", signal) ?: return null
+                descriptor.set(file)
+                try {
+                    if (!active()) return null
+                    val bytes = ParcelFileDescriptor.AutoCloseInputStream(file).use {
+                        SiteIcons.readBounded(it, SiteIconChoice.MAX_INPUT, ::active)
+                    } ?: return null
+                    if (!active()) return null
+                    SiteIcons.sanitize(bytes)?.takeIf { active() }
+                } finally {
+                    // Also closes if no stream was constructed, e.g. a late provider reply after cancellation.
+                    if (descriptor.compareAndSet(file, null)) runCatching { file.close() }
+                }
+            } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
+        }
+    }
+
+    /** Only one explicitly selected content URI; return null if the provider or slot cannot be used. */
+    fun startPick(context: Context, uri: Uri, completed: (PickJob, ByteArray?) -> Unit): PickJob? {
         val authority = uri.authority
-        if (uri.scheme != "content" || authority.isNullOrBlank() || authority.startsWith(context.packageName)) null
-        else context.contentResolver.openInputStream(uri)?.use { readBounded(it, SiteIconChoice.MAX_INPUT) }?.let(::sanitize)
-    } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
+        if (uri.scheme != "content" || authority.isNullOrBlank() || authority.startsWith(context.packageName)) return null
+        val job = PickJob()
+        return try {
+            reader.execute {
+                val bytes = job.read(context.applicationContext, uri)
+                main.post { completed(job, bytes?.takeIf { job.active() }) }
+            }
+            job
+        } catch (_: RejectedExecutionException) { null }
+    }
 
     private fun sanitize(bytes: ByteArray): ByteArray? {
         val mime = SiteIconChoice.mime(bytes) ?: return null
@@ -112,8 +183,7 @@ internal object SiteIcons {
     }
 
     /** Remove only known decorative files no longer referenced by a saved entry. */
-    fun keepOnly(context: Context, sites: List<Site>) {
-        val keep = sites.mapNotNull { SiteIconChoice.fileName(it.id, it.iconImage) }.toSet()
+    fun keepOnly(context: Context, keep: Set<String>) {
         try {
             folder(context).listFiles()?.forEach {
                 val base = it.name.removeSuffix(".new").removeSuffix(".bak")

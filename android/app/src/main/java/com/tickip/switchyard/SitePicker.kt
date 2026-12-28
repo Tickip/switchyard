@@ -392,8 +392,13 @@ object SiteChanges {
             .setTitle(activity.getString(R.string.delete_title, activity.displayLabel(site.name)))
             .setMessage(R.string.delete_message)
             .setPositiveButton(R.string.delete_site) { _, _ ->
-                listChanged(activity, prefs, SiteList.remove(prefs.sites, site.id))
-                done()
+                val current = prefs.sites
+                if (current.firstOrNull { it.id == site.id } != site) {
+                    android.widget.Toast.makeText(activity, R.string.site_icon_changed, android.widget.Toast.LENGTH_LONG).show()
+                } else {
+                    listChanged(activity, prefs, SiteList.remove(current, site.id))
+                    done()
+                }
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
@@ -408,7 +413,8 @@ object SiteChanges {
         if (left.isNotEmpty()) LoginStore(activity).forget { scope -> left.any { scope.isFor(it) } && sites.none { scope.isFor(it.url) } }
         Profiles.removeUnused(prefs)
         val current = prefs.sites
-        SiteIcons.keepOnly(activity, current)
+        // Do not delete image files after an asynchronous preferences apply.
+        // Cold startup will reconcile against the on-disk list.
         HomeScreen.listChanged(activity, current)
         FeedKeys(activity).keepOnly(sites)
         Alerts.listChanged(activity, sites)

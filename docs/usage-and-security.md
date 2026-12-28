@@ -131,9 +131,15 @@
   128-pixel square and re-encoded as a small PNG without the original metadata.
   Save applies the choice to the list and any home screen shortcuts. Launcher
   artwork can be visible outside Switchyard; remove cached shortcuts from your
-  launcher if needed. The local copy is removed when the choice/entry is
-  removed; the original is not touched. Pictures and custom letters are not
-  exported in full or sanitized site lists. Colour remains in the full
+  launcher if needed. Unused local copies are eligible for cleanup at the
+  next cold startup, after the saved list is durable; cleanup is best effort
+  and the original is not touched. The picker requests local files, but your
+  selected document provider may retrieve its own files. The app limits
+  processing to a single worker and a 15-second response window (provider
+  cancellation is best effort; a blocked provider may prevent another pick
+  until it returns). If the saved list is missing or cannot be verified,
+  orphan cleanup fails closed. Pictures and custom letters are not exported
+  in full or sanitized site lists. Colour remains in the full
   recovery backup. Nothing is fetched from a website for this feature;
   site-provided favicon fetching is still deferred pending same-origin/profile
   and redirect-isolation verification.

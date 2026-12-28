@@ -7,6 +7,9 @@ import android.content.ActivityNotFoundException
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import java.lang.ref.WeakReference
 import android.provider.Settings
 import android.text.format.DateUtils
 import android.text.Editable
@@ -29,6 +32,7 @@ class EditSiteActivity : Activity() {
     private companion object {
         const val REQUEST_NOTIFICATIONS = 1
         const val STATE_ID = "id"
+        const val STATE_BASELINE = "editor_baseline"
         const val REQUEST_ICON = 2
         const val STATE_ICON_WAITING = "icon_waiting"
         const val STATE_ICON_DRAFT = "icon_draft"
@@ -39,12 +43,22 @@ class EditSiteActivity : Activity() {
 
     /** The site as saved; null while it is being added. */
     private var saved: Site? = null
+    private var baseline: String? = null
     private data class IconDraft(val picture: ByteArray?, val keep: Boolean)
     private var pickedPicture: ByteArray? = null
     private var keepSavedPicture = true
     private var iconWaiting = false
-    private var iconWorker: Thread? = null
-    private val iconBusy get() = iconWaiting || iconWorker != null
+    private var iconJob: SiteIcons.PickJob? = null
+    private val iconHandler = Handler(Looper.getMainLooper())
+    private val iconTimeout = Runnable {
+        iconJob?.cancel()
+        iconJob = null
+        if (!isFinishing && !isDestroyed) {
+            updateIcon()
+            Toast.makeText(this, R.string.site_icon_timeout, Toast.LENGTH_LONG).show()
+        }
+    }
+    private val iconBusy get() = iconWaiting || iconJob != null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,8 +67,15 @@ class EditSiteActivity : Activity() {
         // A new one has its id only once "check now" has saved it.
         val id = savedInstanceState?.getString(STATE_ID) ?: intent.getStringExtra(HomeScreen.EXTRA_SITE_ID)
         val site = prefs.site(id)
+        // A recreated editor must not rebase on a site changed while it was away.
+        // Save only a digest, never the address or image contents, in instance state.
+        baseline = if (savedInstanceState == null) site?.let(SiteEditRevision::fingerprint)
+            else savedInstanceState.getString(STATE_BASELINE)
+        if (id != null && !SiteEditRevision.matches(baseline, site)) {
+            Toast.makeText(this, R.string.site_icon_changed, Toast.LENGTH_LONG).show()
+            return finish()
+        }
         saved = site
-        if (id != null && site == null) return finish()
 
         findViewById<TextView>(R.id.title).setText(if (site == null) R.string.add_site else R.string.edit_site)
         if (prefs.sites.isEmpty()) findViewById<View>(R.id.first_run).visibility = View.VISIBLE
@@ -144,9 +165,10 @@ class EditSiteActivity : Activity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         saved?.let { outState.putString(STATE_ID, it.id) }
+        baseline?.let { outState.putString(STATE_BASELINE, it) }
         // Do not place image bytes or the selected URI in Android saved state.
         outState.putBoolean(STATE_ICON_WAITING, iconWaiting)
-        outState.putBoolean(STATE_ICON_DRAFT, pickedPicture != null || iconWorker != null)
+        outState.putBoolean(STATE_ICON_DRAFT, pickedPicture != null || iconJob != null)
         outState.putBoolean(STATE_ICON_KEEP, keepSavedPicture)
     }
 
@@ -154,15 +176,18 @@ class EditSiteActivity : Activity() {
     override fun onRetainNonConfigurationInstance(): Any = IconDraft(pickedPicture, keepSavedPicture)
 
     override fun onDestroy() {
-        iconWorker?.interrupt()
-        iconWorker = null
+        iconHandler.removeCallbacks(iconTimeout)
+        iconJob?.cancel()
+        iconJob = null
         super.onDestroy()
     }
 
     override fun onResume() {
         super.onResume()
-        showAlerts() // Notifications may have been allowed meanwhile.
-        updateIcon()
+        if (!isFinishing) {
+            showAlerts() // Notifications may have been allowed meanwhile.
+            updateIcon()
+        }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) = showAlerts()
@@ -229,6 +254,10 @@ class EditSiteActivity : Activity() {
 
     private fun pickIcon() {
         if (iconBusy) return
+        if (saved != null && !SiteEditRevision.matches(baseline, prefs.site(saved?.id))) {
+            Toast.makeText(this, R.string.site_icon_changed, Toast.LENGTH_LONG).show()
+            return
+        }
         iconWaiting = true
         updateIcon()
         val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -256,6 +285,11 @@ class EditSiteActivity : Activity() {
         if (!iconWaiting) return
         iconWaiting = false
         if (resultCode != RESULT_OK || data == null) return updateIcon()
+        if (saved != null && !SiteEditRevision.matches(baseline, prefs.site(saved?.id))) {
+            updateIcon()
+            Toast.makeText(this, R.string.site_icon_changed, Toast.LENGTH_LONG).show()
+            return
+        }
         val uri: Uri? = try {
             val clip = data.clipData
             val single = if (clip?.itemCount == 1) clip.getItemAt(0).uri else null
@@ -267,24 +301,36 @@ class EditSiteActivity : Activity() {
             Toast.makeText(this, R.string.site_icon_invalid, Toast.LENGTH_LONG).show()
             return
         }
-        val app = applicationContext
-        lateinit var worker: Thread
-        worker = Thread {
-            val bytes = SiteIcons.pick(app, uri)
-            runOnUiThread {
-                if (isDestroyed || isFinishing || iconWorker !== worker) return@runOnUiThread
-                iconWorker = null
-                if (bytes == null) Toast.makeText(this, R.string.site_icon_invalid, Toast.LENGTH_LONG).show()
-                else {
-                    pickedPicture = bytes
-                    keepSavedPicture = false
-                }
-                updateIcon()
-            }
-        }.apply { isDaemon = true; name = "site-icon" }
-        iconWorker = worker
+        val owner = WeakReference(this)
+        val job = SiteIcons.startPick(applicationContext, uri) { completed, bytes ->
+            owner.get()?.iconReadDone(completed, bytes)
+        }
+        if (job == null) {
+            updateIcon()
+            Toast.makeText(this, R.string.site_icon_unavailable, Toast.LENGTH_LONG).show()
+            return
+        }
+        iconJob = job
+        iconHandler.postDelayed(iconTimeout, SiteIconChoice.PICK_TIMEOUT_MS)
         updateIcon()
-        worker.start()
+    }
+
+    private fun iconReadDone(job: SiteIcons.PickJob, bytes: ByteArray?) {
+        if (isDestroyed || isFinishing || iconJob !== job) return
+        iconHandler.removeCallbacks(iconTimeout)
+        iconJob = null
+        if (!job.active()) {
+            job.cancel()
+            Toast.makeText(this, R.string.site_icon_timeout, Toast.LENGTH_LONG).show()
+        } else if (bytes == null) {
+            Toast.makeText(this, R.string.site_icon_invalid, Toast.LENGTH_LONG).show()
+        } else if (saved != null && !SiteEditRevision.matches(baseline, prefs.site(saved?.id))) {
+            Toast.makeText(this, R.string.site_icon_changed, Toast.LENGTH_LONG).show()
+        } else {
+            pickedPicture = bytes
+            keepSavedPicture = false
+        }
+        updateIcon()
     }
 
     /** Saves what is filled in; null, with the reason on screen, when something is not right. */
@@ -297,7 +343,7 @@ class EditSiteActivity : Activity() {
             return null
         }
         if (iconBusy) return say(getString(R.string.site_icon_loading))
-        if (old != null && !SiteStorage.sameRevision(prefs.site(old.id), old)) return say(getString(R.string.site_icon_changed))
+        if (old != null && !SiteEditRevision.matches(baseline, prefs.site(old.id))) return say(getString(R.string.site_icon_changed))
         val rawLetter = iconLetter.text.toString()
         val chosenLetter = SiteIconChoice.letter(rawLetter)
         if (rawLetter.isNotBlank() && chosenLetter == null) return say(getString(R.string.site_icon_bad_letter))
@@ -356,6 +402,7 @@ class EditSiteActivity : Activity() {
         // The note on this screen said it already.
         if (site.alertPrinter && !LoginStore(this).hasRemembered(url)) Alerts.loginTold(this, site)
         saved = site
+        baseline = SiteEditRevision.fingerprint(site)
         updateIcon()
         if (site.alertFeed) {
             val keys = FeedKeys(this)
@@ -494,8 +541,11 @@ class EditSiteActivity : Activity() {
             say(R.string.clear_site_data_unsupported)
             return
         }
-        // Use the saved entry, not unsaved text in the editor. Revalidate
-        // the whole shared profile when the confirmation is accepted.
+        // Use the pinned saved entry, not unsaved text or a newer editor state.
+        if (!SiteEditRevision.matches(baseline, prefs.site(siteId))) {
+            say(R.string.clear_site_data_changed)
+            return
+        }
         val group = SiteStorage.resetGroup(prefs.sites, siteId)
         if (group == null) {
             say(R.string.clear_site_data_changed)
@@ -506,21 +556,33 @@ class EditSiteActivity : Activity() {
             .setTitle(R.string.clear_site_data_title)
             .setMessage(getString(R.string.clear_site_data_message, displayAddress(Address.origin(group.first().url)), entries))
             .setPositiveButton(R.string.clear_site_data_confirm) { _, _ ->
+                if (!SiteEditRevision.matches(baseline, prefs.site(siteId))) {
+                    say(R.string.clear_site_data_changed)
+                    return@setPositiveButton
+                }
+                fun rebase() {
+                    val current = prefs.site(siteId)
+                    val updated = SiteEditRevision.afterReset(saved, current)
+                    if (updated != null) {
+                        saved = current
+                        baseline = updated
+                    }
+                }
                 when (SiteDataReset.clear(prefs, group)) {
                     SiteDataReset.Result.RESET -> {
-                        saved = prefs.site(siteId)
+                        rebase()
                         say(R.string.clear_site_data_done)
                     }
                     SiteDataReset.Result.RESTART_REQUIRED -> {
-                        saved = prefs.site(siteId)
+                        rebase()
                         say(R.string.clear_site_data_restart)
                     }
                     SiteDataReset.Result.CLEANUP_FAILED -> {
-                        saved = prefs.site(siteId)
+                        rebase()
                         say(R.string.clear_site_data_cleanup_failed)
                     }
                     SiteDataReset.Result.UNCERTAIN -> {
-                        saved = prefs.site(siteId)
+                        // The previous revision is still pinned. Reopen before saving if it changed.
                         say(R.string.clear_site_data_uncertain)
                     }
                     SiteDataReset.Result.UNSUPPORTED -> say(R.string.clear_site_data_unsupported)
@@ -535,14 +597,21 @@ class EditSiteActivity : Activity() {
 
     private fun setUpExtras(site: Site) {
         findViewById<View>(R.id.extras).visibility = View.VISIBLE
-        findViewById<Button>(R.id.add_to_home).setOnClickListener { prefs.site(site.id)?.let { HomeScreen.add(this, it) } }
+        fun current(): Site? {
+            val now = prefs.site(site.id)
+            if (SiteEditRevision.matches(baseline, now)) return now
+            Toast.makeText(this, R.string.site_icon_changed, Toast.LENGTH_LONG).show()
+            return null
+        }
+        findViewById<Button>(R.id.add_to_home).setOnClickListener { current()?.let { HomeScreen.add(this, it) } }
         findViewById<Button>(R.id.clear_site_data).setOnClickListener { clearBrowsingData(site.id) }
-        findViewById<Button>(R.id.delete).setOnClickListener { SiteChanges.remove(this, prefs, site) { finish() } }
+        findViewById<Button>(R.id.delete).setOnClickListener { current()?.let { SiteChanges.remove(this, prefs, it) { finish() } } }
         val logins = LoginStore(this)
         val forget = findViewById<Button>(R.id.forget_login)
         forget.visibility = if (logins.hasAny { it.isFor(site.url) }) View.VISIBLE else View.GONE
         forget.setOnClickListener {
-            logins.forget { it.isFor(site.url) }
+            val now = current() ?: return@setOnClickListener
+            logins.forget { it.isFor(now.url) }
             forget.visibility = View.GONE
             showAlerts()
             Toast.makeText(this, R.string.login_forgotten, Toast.LENGTH_LONG).show()

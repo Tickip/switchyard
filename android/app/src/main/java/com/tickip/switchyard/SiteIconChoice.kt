@@ -12,6 +12,7 @@ internal object SiteIconChoice {
     const val MAX_PIXELS = 12_000_000L
     const val OUTPUT_EDGE = 128
     const val MAX_OUTPUT = 96 * 1024
+    const val PICK_TIMEOUT_MS = 15_000L
 
     fun letter(value: String?): String? {
         val text = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
@@ -27,6 +28,9 @@ internal object SiteIconChoice {
 
     fun fileName(siteId: String, value: String?): String? =
         ref(value)?.let { sha256(siteId.toByteArray(Charsets.UTF_8)) + "-" + it + ".png" }
+
+    fun readAllowed(started: Long, now: Long, cancelled: Boolean): Boolean =
+        !cancelled && now >= started && now - started < PICK_TIMEOUT_MS
 
     fun dimensionsOkay(width: Int, height: Int): Boolean =
         width in 1..MAX_EDGE && height in 1..MAX_EDGE && width.toLong() * height <= MAX_PIXELS

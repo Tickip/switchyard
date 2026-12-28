@@ -86,6 +86,23 @@ object SiteFile {
         emptyList()
     }
 
+    /** References from the durable startup file, independent of URL parsing. Corrupt list = no GC. */
+    internal fun startupIconFiles(text: String?): Set<String>? {
+        return try {
+            val array = JSONArray(text ?: "[]")
+            val keep = mutableSetOf<String>()
+            for (i in 0 until array.length()) {
+                val row = array.opt(i) as? JSONObject ?: return null
+                val id = (row.opt("id") as? String)?.takeIf { it.isNotEmpty() } ?: return null
+                if (!row.has("iconImage")) continue
+                val ref = row.opt("iconImage") as? String ?: return null
+                val file = SiteIconChoice.fileName(id, ref) ?: return null
+                keep += file
+            }
+            keep
+        } catch (_: Exception) { null }
+    }
+
     // ── the exported file ────────────────────────────────────────────
 
     fun export(sites: List<Site>): String = JSONObject()

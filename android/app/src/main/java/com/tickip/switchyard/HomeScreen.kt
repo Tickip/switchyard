@@ -34,26 +34,32 @@ object HomeScreen {
     /** Brings existing icons in line with a changed list: new names and letters, and removed sites greyed out. */
     fun listChanged(context: Context, sites: List<Site>) {
         val manager = context.getSystemService(ShortcutManager::class.java) ?: return
+        val pinned = try {
+            manager.pinnedShortcuts.map { it.id }.filter { it.startsWith(PREFIX) }
+        } catch (_: RuntimeException) { return }
+        val byKey = sites.associateBy { PREFIX + it.id }
+        val removed = pinned.filter { it !in byKey }
+        // Failure generating or updating a live icon must not prevent removed
+        // shortcuts from being anonymized and disabled.
         try {
-            val pinned = manager.pinnedShortcuts.map { it.id }.filter { it.startsWith(PREFIX) }
-            val byKey = sites.associateBy { PREFIX + it.id }
-            val removed = pinned.filter { it !in byKey }
             manager.updateShortcuts(pinned.mapNotNull { byKey[it] }.map { info(context, it) })
-            // Ask the launcher to remove the selected artwork from disabled shortcuts too.
-            // Launchers may cache old artwork; the user can remove that shortcut manually.
-            try {
-                manager.updateShortcuts(removed.map { id ->
-                    ShortcutInfo.Builder(context, id)
-                        .setShortLabel(context.getString(R.string.site_gone))
-                        .setIcon(Icon.createWithResource(context, R.mipmap.ic_launcher))
-                        .setIntent(Intent(context, MainActivity::class.java).setAction(ACTION_OPEN_SITE)
-                            .putExtra(EXTRA_SITE_ID, id.removePrefix(PREFIX)))
-                        .build()
-                })
-            } catch (_: RuntimeException) { /* Still disable the removed shortcuts. */ }
-            manager.disableShortcuts(removed, context.getString(R.string.site_gone))
-        } catch (_: RuntimeException) {
-            // Not vital: an icon of a removed site still opens the app, which says so.
+        } catch (_: RuntimeException) { } catch (_: OutOfMemoryError) { }
+        if (removed.isEmpty()) return
+        val gone = context.getString(R.string.site_gone)
+        try {
+            manager.updateShortcuts(removed.map { id ->
+                ShortcutInfo.Builder(context, id)
+                    .setShortLabel(gone)
+                    .setLongLabel(gone)
+                    .setIcon(Icon.createWithResource(context, R.mipmap.ic_launcher))
+                    .setIntent(Intent(context, MainActivity::class.java).setAction(ACTION_OPEN_SITE)
+                        .putExtra(EXTRA_SITE_ID, id.removePrefix(PREFIX)))
+                    .build()
+            })
+        } catch (_: RuntimeException) { } catch (_: OutOfMemoryError) { }
+        finally {
+            try { manager.disableShortcuts(removed, gone) }
+            catch (_: RuntimeException) { /* Launcher may retain cached artwork; remove shortcut manually. */ }
         }
     }
 

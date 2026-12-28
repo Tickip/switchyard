@@ -115,12 +115,14 @@
     <string name="site_icon_letter_active">Using the letter and colour</string>
     <string name="site_icon_picture_active">Using a picture, with letter fallback</string>
     <string name="site_icon_loading">Reading selected picture…</string>
+    <string name="site_icon_timeout">Reading the picture timed out. Your previous icon is unchanged.</string>
+    <string name="site_icon_unavailable">The selected picture cannot be read right now. Your previous icon is unchanged.</string>
     <string name="site_icon_invalid">Could not read this picture. Choose a PNG or JPEG up to 8 MiB and 4096 pixels per side (12 million pixels total).</string>
     <string name="site_icon_changed">This saved entry changed. Reopen its editor before saving.</string>
     <string name="site_icon_repick">The unsaved picture was not retained. Please choose it again.</string>
     <string name="site_icon_save_failed">Could not save the picture. Try again or use a letter instead.</string>
     <string name="site_icon_bad_letter">Enter one letter or digit, or leave blank for the automatic letter.</string>
-    <string name="site_icon_privacy">Pictures are copied and resized on this phone. Picture and custom letter are not included in site-list backups. A home screen shortcut displays the chosen icon on your launcher. Choose a picture you are comfortable displaying there.</string>
+    <string name="site_icon_privacy">Pictures are copied and resized on this phone. The document picker requests local files, but your selected provider may retrieve its own files. Switchyard does not fetch site icon URLs. Pictures and custom letters are not included in site-list backups. A home screen shortcut displays the chosen icon on your launcher. Choose a picture you are comfortable displaying there.</string>
     <string-array name="site_icon_colors">
         <item>Ocean blue</item>
         <item>Brick red</item>

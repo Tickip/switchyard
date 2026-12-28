@@ -60,6 +60,37 @@ class SiteFileTest {
         assertNull(bad.iconLetter)
     }
 
+    @Test fun startupIconCleanupUsesDurableRawReferencesAndRefusesUncertainList() {
+        val picture = c.copy(iconImage = "a".repeat(64))
+        val expected = SiteIconChoice.fileName(picture.id, picture.iconImage)!!
+        assertEquals(setOf(expected), SiteFile.startupIconFiles(SiteFile.encode(listOf(picture))))
+        // A broken/legacy URL must not authorize deletion of its still-referenced local photo.
+        val raw = """[{"id":"${picture.id}","address":"broken","iconImage":"${picture.iconImage}"}]"""
+        assertEquals(setOf(expected), SiteFile.startupIconFiles(raw))
+        assertEquals(emptySet<String>(), SiteFile.startupIconFiles(null))
+        assertNull(SiteFile.startupIconFiles("broken JSON"))
+        assertNull(SiteFile.startupIconFiles("""[{"address":"https://example.com/","iconImage":"${picture.iconImage}"}]"""))
+        assertNull(SiteFile.startupIconFiles("""[{"id":"a","iconImage":"../../other.png"}]"""))
+    }
+
+    @Test fun editorFingerprintPinsEntireSavedEntryAcrossRecreation() {
+        val original = c.copy(storage = "original", iconLetter = "X", iconImage = "a".repeat(64))
+        val pin = SiteEditRevision.fingerprint(original)
+        assertTrue(SiteEditRevision.matches(pin, SiteFile.decode(SiteFile.encode(listOf(original))).single()))
+        assertEquals(64, pin.length)
+        assertFalse(SiteEditRevision.matches(pin, original.copy(iconLetter = "Y")))
+        assertFalse(SiteEditRevision.matches(pin, original.copy(iconImage = "b".repeat(64))))
+        assertFalse(SiteEditRevision.matches(pin, original.copy(color = 8)))
+        assertFalse(SiteEditRevision.matches(pin, original.copy(name = "Different")))
+        assertFalse(SiteEditRevision.matches(pin, original.copy(notes = NotePermission.ALLOWED)))
+        assertFalse(SiteEditRevision.matches(pin, original.copy(storage = "moved")))
+        assertFalse(SiteEditRevision.matches(pin, null))
+        assertFalse(SiteEditRevision.matches(null, original))
+        val reset = original.copy(storage = "fresh")
+        assertEquals(SiteEditRevision.fingerprint(reset), SiteEditRevision.afterReset(original, reset))
+        assertNull(SiteEditRevision.afterReset(original, reset.copy(iconImage = "b".repeat(64))))
+    }
+
     @Test fun storageNamesStayOnThePhone() {
         val named = listOf(a.copy(storage = "id-a"), b.copy(storage = "id-b-x1"))
         assertEquals(named, SiteFile.decode(SiteFile.encode(named)))
