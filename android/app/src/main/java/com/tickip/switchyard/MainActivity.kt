@@ -70,6 +70,9 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     /** A site and the page to open there, from a tapped alert; for the next [catchUp]. */
     private var wanted: Pair<String, String>? = null
 
+    /** A confirmed share, checked again against the current site list just before opening. */
+    private var approvedShare: SharedLink? = null
+
     /** A site and which of its page's notifications was tapped; for the page, once it is on screen. */
     private var tapped: Pair<String, String>? = null
 
@@ -139,9 +142,10 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         takeIntent(intent)
     }
 
-    /** Only a site's id, and that of an alert stored for it, is read from outside; an address never is. onResume follows and opens the site. */
+    /** External shortcuts only identify saved sites. A shared address needs an unconsumed, in-memory user approval. */
     private fun takeIntent(intent: Intent?) {
         if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        approvedShare = null
         when (intent.action) {
             HomeScreen.ACTION_OPEN_SITE -> {
                 val site = prefs.site(intent.getStringExtra(HomeScreen.EXTRA_SITE_ID))
@@ -155,6 +159,17 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
                 } else Toast.makeText(this, R.string.site_gone, Toast.LENGTH_LONG).show()
                 picker.hide()
                 links.hide()
+            }
+            SharedOpen.ACTION -> {
+                // MainActivity is exported for launcher shortcuts: an extra containing a URL,
+                // even one on a known origin, is not proof that the user approved it.
+                val token = try { intent.getStringExtra(SharedOpen.EXTRA_TOKEN) } catch (_: RuntimeException) { null }
+                approvedShare = SharedOpen.approvals.take(token, prefs.sites)
+                if (approvedShare != null) {
+                    wanted = null
+                    picker.hide()
+                    links.hide()
+                }
             }
             ACTION_INSTALL_UPDATE -> if (UpdateInstall.requested) {
                 UpdateInstall.requested = false
@@ -253,6 +268,15 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         // Once more now its page is closed: it may have stored something since the site was removed.
         if (gone) Profiles.removeUnused(sites)
         dropped.keepOnly(sites)
+        val approved = approvedShare
+        approvedShare = null
+        if (approved != null) {
+            val site = approved.site
+            if (site != null && approved.stillMatches(sites)) {
+                prefs.currentId = site.id
+                wanted = site.id to approved.url
+            } else Toast.makeText(this, R.string.share_list_changed, Toast.LENGTH_LONG).show()
+        }
         val target = sites.firstOrNull { it.id == prefs.currentId } ?: sites.firstOrNull()
         val page = wanted?.takeIf { it.first == target?.id }?.second
         wanted = null

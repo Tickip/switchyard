@@ -36,6 +36,19 @@
             </intent-filter>
         </activity>
 
+        <!-- External shares have a separate confirmation screen. They never start a WebView. -->
+        <activity
+            android:name=".ShareLinkActivity"
+            android:exported="true"
+            android:noHistory="true"
+            android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".EditSiteActivity"
             android:exported="false"

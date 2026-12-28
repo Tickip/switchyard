@@ -239,6 +239,12 @@
     <string name="link_title_outside">Open your browser?</string>
     <string name="link_text_outside">“%1$s” sends you to an address that isn\'t on your list:\n\n%2$s</string>
     <string name="link_open">Open</string>
+    <string name="share_invalid">Share a single complete http or https link.</string>
+    <string name="share_open_title">Open shared link?</string>
+    <string name="share_open_text">Open this link in “%1$s”?\n\n%2$s</string>
+    <string name="share_add_title">Add a shared site?</string>
+    <string name="share_add_text">This link is not on your site list. Add a site with this address? You can review and edit it before saving.\n\n%1$s</string>
+    <string name="share_list_changed">Your site list changed. Share the link again.</string>
     <string name="link_blocked">This page tried to open something else by itself. Switchyard stopped it.</string>
     <string name="blocked_page">Switchyard stopped this: a site can\'t send forms to another site on your list, or from the internet to a private network. Go back to return.</string>
 

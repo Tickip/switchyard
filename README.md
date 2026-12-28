@@ -39,6 +39,12 @@ no signing key, password or token is stored in it or its history.
 - **Links** within a site stay there. A link to another site in your list
   asks first, naming both sites and the address. All others open in your
   browser when you tap them. A page can't do either by itself.
+- **Share a link to Switchyard** from your browser or another app. The
+  confirmation names the saved site and shows the full address. A link not on
+  your list can fill in the address on the add-site screen, which still needs
+  to be saved. Cancel or leave the confirmation to discard the share. Only a
+  single, complete http or https link is accepted. Public plain-http sites
+  still need their usual separate security confirmation.
 - **Alerts**, off until you switch them on for a site: when it stops answering,
   and for a Prusa printer with PrusaLink when a print finishes or stops, or the
   printer pauses, needs attention or reports an error. Tap one to open the site.

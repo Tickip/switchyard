@@ -37,6 +37,11 @@ class EditSiteActivity : Activity() {
 
         findViewById<TextView>(R.id.title).setText(if (site == null) R.string.add_site else R.string.edit_site)
         if (prefs.sites.isEmpty()) findViewById<View>(R.id.first_run).visibility = View.VISIBLE
+        if (savedInstanceState == null && site == null) {
+            // This editor is not exported. The share confirmation can fill the address,
+            // but it is not saved or opened until the user saves this form.
+            SharedLink.url(intent.getStringExtra(SharedOpen.EXTRA_NEW_URL))?.let { address.setText(it) }
+        }
         if (savedInstanceState == null && site != null) {
             name.setText(site.name)
             address.setText(site.url)
@@ -68,7 +73,13 @@ class EditSiteActivity : Activity() {
         findViewById<Button>(R.id.alerts_allow).setOnClickListener {
             startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
         }
-        findViewById<Button>(R.id.save).setOnClickListener { if (save() != null) finish() }
+        findViewById<Button>(R.id.save).setOnClickListener {
+            if (save() != null) {
+                // A share can reach the editor before MainActivity has ever been started.
+                if (intent.hasExtra(SharedOpen.EXTRA_NEW_URL)) startActivity(Intent(this, MainActivity::class.java))
+                finish()
+            }
+        }
         if (site != null) setUpExtras(site)
     }
 
