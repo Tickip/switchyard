@@ -39,7 +39,7 @@ If a particular feature/layout cannot be demonstrated honestly on the tested bui
 
 Once captures have been verified, add only the strongest two or three near the README introduction (with concise descriptive alt text and linked full-size images); larger or additional screenshots can go in a linked gallery. Confirm that relative links resolve in the GitHub README. For accessibility, do not make screenshots the only instructions. For any F-Droid reuse, repeat with the genuine store variant and verify its own metadata and dimensions.
 
-After capture the fixture servers close and the hosted emulator is discarded. The capture script refuses any environment other than a trusted main push on GitHub Actions for this repository with exactly one API 35 emulator.
+After capture the fixture servers close and the hosted emulator is discarded. The capture script refuses any environment other than an exact trusted main push on a GitHub-hosted runner for this repository with exactly one API 35 emulator. It independently verifies the push event JSON repository/ref/head and case-sensitive marker against the checked-out commit; the event contents are never logged.
 
 ## One-time hosted capture and review
 

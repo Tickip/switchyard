@@ -1,10 +1,36 @@
 #!/usr/bin/env bash
 # One-time synthetic screenshot capture on the existing hosted CI emulator.
 set -euo pipefail
-[[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_REPOSITORY:-}" == Tickip/switchyard &&
+[[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted &&
+   "${GITHUB_REPOSITORY:-}" == Tickip/switchyard &&
    "${GITHUB_EVENT_NAME:-}" == push && "${GITHUB_REF:-}" == refs/heads/main &&
    "${CAPTURE_README:-}" == true ]] || { echo 'Not a trusted main capture'; exit 1; }
-[[ "${GITHUB_SHA:-}" =~ ^[0-9a-f]{40}$ ]] && [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+[[ "${GITHUB_SHA:-}" =~ ^[0-9a-f]{40}$ && "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] || { echo "Capture HEAD mismatch"; exit 1; }
+# GitHub Actions contains() is case-insensitive. Independently confirm the
+# exact push payload/ref/head and literal case-sensitive marker. Never print
+# the payload, commit message, author identities or path to the payload.
+if ! python3 - "$GITHUB_SHA" <<'PY_EVENT'
+import json, os, pathlib, sys
+try:
+    event = pathlib.Path(os.environ["GITHUB_EVENT_PATH"])
+    if not event.is_file() or event.stat().st_size > 10 * 1024 * 1024:
+        raise ValueError()
+    data = json.loads(event.read_text(encoding="utf-8"))
+    head = data["head_commit"]
+    if (data["repository"]["full_name"] != "Tickip/switchyard"
+            or data["ref"] != "refs/heads/main"
+            or data["after"] != sys.argv[1]
+            or head["id"] != sys.argv[1]
+            or not isinstance(head["message"], str)
+            or "[capture-readme-screenshots]" not in head["message"]):
+        raise ValueError()
+except (OSError, KeyError, TypeError, ValueError):
+    sys.exit(1)
+PY_EVENT
+then
+    echo 'Capture push payload did not match the exact approved marker and HEAD'
+    exit 1
+fi
 # Must be the only connected device and a hosted emulator; never a personal phone.
 mapfile -t devices < <(adb devices | tail -n +2 | sed '/^[[:space:]]*$/d')
 [[ "${#devices[@]}" == 1 && "${devices[0]}" =~ ^(emulator-[0-9]+)[[:space:]]+device$ ]] ||

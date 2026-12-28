@@ -101,7 +101,23 @@ class ReadmeCaptureTest {
         })
     }
 
-    private fun openPicker() { res("switch_button").click(); res("site_list") }
+    private fun pickerVisible() = device.hasObject(By.res(pkg, "site_list"))
+
+    private fun openPicker() {
+        assertFalse("Unexpected existing picker", pickerVisible())
+        res("switch_button").click()
+        res("site_list")
+    }
+
+    /** Back can dismiss the IME first; do not accidentally leave the app on a second Back. */
+    private fun closePicker() {
+        repeat(2) {
+            if (!pickerVisible()) return
+            device.pressBack()
+            device.waitForIdle()
+        }
+        eventually("Site picker did not close") { !pickerVisible() }
+    }
 
     private fun add(demo: Demo, first: Boolean) {
         if (!first) {
@@ -149,13 +165,14 @@ class ReadmeCaptureTest {
             res("site_search")
         }
         res("site_search").text = ""
-        device.pressBack()
+        closePicker()
     }
 
     private fun select(demo: Demo) {
         openPicker()
         selectSearch(demo)
         row(demo).click()
+        eventually("Selection did not dismiss picker") { !pickerVisible() }
         text(demo.heading)
     }
 
@@ -196,6 +213,7 @@ class ReadmeCaptureTest {
             assertEquals(demos.map { it.group }, prefs.sites.map { it.group })
             select(demos.first())
             res("page_toolbar")
+            assertFalse("Picker obscures home screenshot", pickerVisible())
             text("Illustrative demo data")
             shot(directory, "home-dashboard-light.png", false)
 
@@ -211,9 +229,10 @@ class ReadmeCaptureTest {
             row(demos[3])
             assertFalse(device.hasObject(rowSelector(demos[4])))
             shot(directory, "site-search-dark.png", true)
-            device.pressBack()
+            closePicker()
 
             mode(false)
+            assertFalse("Picker obscures page tools screenshot", pickerVisible())
             res("page_menu").click()
             assertEquals(demos.first().url, res("page_url").text)
             shot(directory, "page-tools-light.png", false)
@@ -223,6 +242,7 @@ class ReadmeCaptureTest {
             selectSearch(demos[4])
             more(demos[4]).click()
             text(label(R.string.edit_site)).click()
+            assertFalse("Picker obscures editor screenshot", pickerVisible())
             assertEquals("Greenhouse", res("name").text)
             shot(directory, "edit-site-light.png", false)
 
