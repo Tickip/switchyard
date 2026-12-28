@@ -42,9 +42,14 @@ class SiteFlowsTest {
     private fun text(value: String) = find(By.text(value))
     private fun res(id: String) = find(By.res(pkg, id))
     private fun label(id: Int) = context.getString(id)
-    private fun pick(name: String) {
+    private fun row(site: Site, current: Boolean) = By.res(pkg, "site_details").desc(
+        context.getString(if (current) R.string.site_row_current_label else R.string.site_row_label,
+            site.name, Address.display(site.url)),
+    )
+
+    private fun pick(site: Site) {
         res("switch_button").click()
-        text(name).click()
+        find(row(site, Prefs(context).currentId == site.id)).click()
     }
 
     private fun eventually(message: String, check: () -> Boolean) {
@@ -86,13 +91,13 @@ class SiteFlowsTest {
                     text("Home A")
                     eventually("First site loaded") { a.requests.any { it.path == "/" } }
 
-                    pick(second.name)
+                    pick(second)
                     text("Home B")
                     eventually("Second site loaded") { b.requests.any { it.path == "/" } }
                     val firstB = b.requests.first { it.path == "/" }
                     assertFalse("A's cookie reached B", firstB.cookie.contains("session=A"))
 
-                    pick(first.name)
+                    pick(first)
                     text("Home A")
                     val before = a.requests.count { it.path == "/" }
                     res("switch_button").click()
@@ -139,8 +144,9 @@ class SiteFlowsTest {
                     eventually("Deleted site still present") { prefs.site(second.id) == null }
                     assertNotNull(prefs.site(first.id))
                     res("switch_button").click()
-                    text(first.name)
-                    assertNull(device.findObject(By.text(second.name)))
+                    find(row(first, true))
+                    assertNull(device.findObject(row(second, false)))
+                    assertNull(device.findObject(row(second, true)))
                 } finally {
                     downloadUri?.let { context.contentResolver.delete(it, null, null) }
                 }

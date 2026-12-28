@@ -64,8 +64,8 @@ no signing key, password or token is stored in it or its history.
   names, paths, queries, fragments, login/alert URLs and settings are omitted.
   New entries imported from this copy receive default names/settings, and pages
   on the same origin become one entry. The normal import confirmation still
-  applies, including when replacing existing entries. Even this copy can reveal private IP addresses, host names
-  and ports: review every origin before sharing. It is not a recovery backup
+  applies, including when replacing existing entries. Even this copy can reveal
+  private IP addresses, host names and ports: review every origin before sharing. It is not a recovery backup
   and is saved separately without changing the original list or backup.
   What a site may do on this phone (notifications, running in
   the background, plain `http://` on the internet, sending the app name) isn't in

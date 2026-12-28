@@ -88,6 +88,7 @@ class SiteFileTest {
             notes = NotePermission.ALLOWED,
             background = true,
             httpAccepted = true,
+            identifyApp = true,
         )
         val backupBefore = SiteFile.export(listOf(original))
         val share = SiteFile.sanitizedShare(listOf(original))
@@ -108,6 +109,8 @@ class SiteFileTest {
         assertEquals(NotePermission.ASK, imported.notes)
         assertFalse(imported.background)
         assertFalse(imported.httpAccepted)
+        assertFalse(imported.identifyApp)
+        assertFalse(share.text.contains("identifyApp"))
 
         // Saving a sharing copy does not change the original sites or their complete backup.
         assertEquals(backupBefore, SiteFile.export(listOf(original)))
@@ -121,6 +124,9 @@ class SiteFileTest {
         assertTrue(restored.alertPrinter)
         assertEquals("", restored.storage)
         assertFalse(restored.httpAccepted)
+        assertFalse(restored.identifyApp)
+        assertFalse(backupBefore.contains("identifyApp"))
+        assertEquals(listOf(original), SiteFile.decode(SiteFile.encode(listOf(original))))
     }
 
     @Test fun sanitizedCopyCombinesOnlyEqualOriginsAndNeverExposesInvalidAddresses() {
