@@ -84,10 +84,31 @@ no signing key, password or token is stored in it or its history.
   smaller copy before importing it; the app never silently cuts the existing list short.
 - Follows the phone's light or dark mode.
 
-Everything you enter stays on the phone. By itself the app
-contacts only GitHub, to look for a new version, and the sites you switched
-alerts on for (see [Alerts](#alerts)). Pages can't use the camera, microphone or
-location. They can show notifications only when you allow it for that site.
+Switchyard keeps your site list and saved logins on the phone; it does not run
+an analytics service or upload that list. Network requests come from:
+
+- **Updates:** the app asks GitHub for release version information by default,
+  when opened or brought to the foreground. You can turn this off in
+  Settings; checking and downloading an update manually still contacts GitHub
+  and its release-asset servers. See [Updates](#updates).
+- **Alerts:** if enabled for a site, the app contacts it in the background.
+  If the monitored sites are silent, it may also try other saved sites to
+  tell whether the phone is away from home. See [Alerts](#alerts).
+- **Web pages:** opening a site lets Android WebView contact it and fetch
+  resources and other requests made by its pages, subject to the app's
+  request rules below. Websites may have their own analytics.
+
+WebView also uses Google Safe Browsing on supported devices to verify URLs
+and warn about suspected phishing or malware. This protection stays on even
+if automatic updates are off. Switchyard opts out of WebView usage statistics
+with Android's manifest setting, but that opt-out does not disable WebView
+crash reporting. Google may still receive WebView crash diagnostics when
+the device's own usage and diagnostics sharing is enabled. See Android's
+[WebView reporting privacy](https://developer.android.com/develop/ui/views/layout/webapps/webview-privacy)
+and [Safe Browsing documentation](https://developer.android.com/develop/ui/views/layout/webapps/managing-webview#safe-browsing).
+
+Pages can't use the camera, microphone or location. They can show notifications
+only when you allow it for that site.
 
 ### Security notes
 
@@ -358,12 +379,18 @@ the background check described above. The answer is JSON, 64 KB at most:
 
 ### Updates
 
-The app looks for a new version when you open it, at most once an hour. If
-there is one, a bar at the bottom offers **Update**: the app downloads it,
-checks that it is Switchyard, newer, and signed with the same key, and then
-opens Android's install screen. The first time, Android asks you to allow
-Switchyard to install apps. You can also tap **Check for updates** in
-**Settings**. Your sites and logins stay across updates.
+By default, the app checks GitHub for a new version when you open it or
+return to it, at most once an hour. To stop automatic checks, turn off
+**Automatically check for updates** in **Settings**. A check already in
+progress may finish; a previously found update can still be offered without
+a new check. You can check explicitly with **Check for updates**, regardless
+of this setting.
+
+If there is a newer version, a bar at the bottom offers **Update**. Only
+when you choose it does the app download the APK, check that it is Switchyard,
+newer, and signed with the same key, and open Android's install screen.
+The first time, Android asks you to allow Switchyard to install apps.
+Your sites and logins stay across updates.
 
 ## Build
 

@@ -346,6 +346,8 @@
 
     <!-- Updates -->
     <string name="updates_label">Updates</string>
+    <string name="automatic_updates">Automatically check for updates</string>
+    <string name="automatic_updates_hint">On by default, checks GitHub when you open or return to the app, at most once an hour. Turn off to check only when you choose Check for updates.</string>
     <string name="check_updates">Check for updates</string>
     <string name="update_available">New version %1$s available</string>
     <string name="update_download">Update</string>

@@ -66,6 +66,11 @@ class Prefs(context: Context) {
 
     // ── update check ─────────────────────────────────────────────────
 
+    /** Automatic checks may be disabled without disabling explicit checks or installs. */
+    var automaticUpdateChecks: Boolean
+        get() = sp.getBoolean("automatic_update_checks", true)
+        set(value) = sp.edit().putBoolean("automatic_update_checks", value).apply()
+
     /** When the app last asked GitHub for a newer version (ms since epoch; 0 = never). */
     var lastUpdateCheck: Long
         get() = sp.getLong("update_checked_at", 0L)

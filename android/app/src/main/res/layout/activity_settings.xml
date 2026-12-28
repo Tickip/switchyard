@@ -88,6 +88,21 @@
             android:id="@+id/version"
             style="@style/Hint" />
 
+        <Switch
+            android:id="@+id/automatic_updates"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:text="@string/automatic_updates"
+            android:textColor="@color/text"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            style="@style/Hint"
+            android:text="@string/automatic_updates_hint" />
+
         <Button
             android:id="@+id/check_updates"
             style="@style/PlainButton"

@@ -24,6 +24,10 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Switchyard">
 
+        <!-- Opt out of WebView usage metrics; retain its Safe Browsing protection. -->
+        <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
+        <meta-data android:name="android.webkit.WebView.EnableSafeBrowsing" android:value="true" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

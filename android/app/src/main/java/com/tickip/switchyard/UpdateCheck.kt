@@ -38,10 +38,11 @@ object UpdateCheck {
 
     /**
      * True when it is time to ask again ([lastCheck] 0 = never; a clock that went backwards also counts).
-     * A [manual] check (the "Check for updates" button or shortcut) is always due.
+     * A [manual] check (the "Check for updates" button) is always due.
+     * With [automaticEnabled] off, no automatic check is ever due.
      */
-    fun isDue(now: Long, lastCheck: Long, manual: Boolean = false): Boolean =
-        manual || lastCheck <= 0 || now < lastCheck || now - lastCheck >= INTERVAL_MS
+    fun isDue(now: Long, lastCheck: Long, manual: Boolean = false, automaticEnabled: Boolean = true): Boolean =
+        manual || (automaticEnabled && (lastCheck <= 0 || now < lastCheck || now - lastCheck >= INTERVAL_MS))
 
     /** Show the bar for [remoteCode] if it is newer than this build and newer than the one last dismissed. */
     fun shouldShow(remoteCode: Int, currentCode: Int, dismissedCode: Int): Boolean =
@@ -57,9 +58,14 @@ object UpdateCheck {
      * Fetch version.json on a background thread and call [done] on the main thread
      * with the result (null = the check failed). A check that is already running is
      * joined instead of starting a second one. The result is saved to [prefs] first.
+     * A disabled or not-yet-due automatic request does nothing, including not moving
+     * the last-check time. A check already in flight can finish.
      */
-    fun request(prefs: Prefs, done: (Remote?) -> Unit) {
+    fun request(prefs: Prefs, manual: Boolean = false, done: (Remote?) -> Unit) {
         synchronized(lock) {
+            val now = System.currentTimeMillis()
+            if (!isDue(now, prefs.lastUpdateCheck, manual, prefs.automaticUpdateChecks)) return
+            prefs.lastUpdateCheck = now
             waiting += done
             if (running) return
             running = true

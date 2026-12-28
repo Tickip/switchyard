@@ -53,9 +53,6 @@ class Updater(private val activity: Activity, private val prefs: Prefs, private 
             }
         }
         if (!UpdateInstall.isRunning) showIfNeeded()
-        val now = System.currentTimeMillis()
-        if (!UpdateCheck.isDue(now, prefs.lastUpdateCheck)) return
-        prefs.lastUpdateCheck = now
         UpdateCheck.request(prefs) {
             if (!activity.isFinishing && !activity.isDestroyed && !UpdateInstall.isRunning) showIfNeeded()
         }

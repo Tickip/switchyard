@@ -47,6 +47,18 @@ class UpdateCheckTest {
         assertTrue(UpdateCheck.isDue(now = 500, lastCheck = 1_000_000))
     }
 
+    @Test fun disabledAutomaticChecksNeverBecomeDue() {
+        assertFalse(UpdateCheck.isDue(now = 1_000_000, lastCheck = 0, automaticEnabled = false))
+        assertFalse(UpdateCheck.isDue(now = 1_000_000 + UpdateCheck.INTERVAL_MS, lastCheck = 1_000_000, automaticEnabled = false))
+        assertFalse(UpdateCheck.isDue(now = 500, lastCheck = 1_000_000, automaticEnabled = false))
+        assertTrue(UpdateCheck.isDue(now = 1_000_000, lastCheck = 0, automaticEnabled = true))
+    }
+
+    @Test fun manualCheckRemainsAvailableWhenAutomaticChecksAreDisabled() {
+        assertTrue(UpdateCheck.isDue(now = 1_000_000, lastCheck = 1_000_000, manual = true, automaticEnabled = false))
+        assertTrue(UpdateCheck.isDue(now = 1_000_000, lastCheck = 0, manual = true, automaticEnabled = false))
+    }
+
     @Test fun manualCheckIgnoresTheHourlyLimit() {
         assertTrue(UpdateCheck.isDue(now = 1_000_001, lastCheck = 1_000_000, manual = true))
         assertTrue(UpdateCheck.isDue(now = 1_000_000, lastCheck = 1_000_000, manual = true))

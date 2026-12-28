@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.widget.Button
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import java.io.ByteArrayOutputStream
@@ -270,6 +271,11 @@ class SettingsActivity : Activity() {
     // ── updates ──────────────────────────────────────────────────────
 
     private fun setUpUpdateCheck() {
+        val automatic = findViewById<Switch>(R.id.automatic_updates)
+        automatic.isChecked = prefs.automaticUpdateChecks
+        automatic.setOnCheckedChangeListener { _, enabled ->
+            prefs.automaticUpdateChecks = enabled
+        }
         val check = findViewById<Button>(R.id.check_updates)
         val status = findViewById<TextView>(R.id.update_status)
         val updateNow = findViewById<Button>(R.id.update_now)
@@ -300,8 +306,7 @@ class SettingsActivity : Activity() {
             updateNow.visibility = View.GONE
             status.text = getString(R.string.update_checking)
             status.visibility = View.VISIBLE
-            prefs.lastUpdateCheck = System.currentTimeMillis()
-            UpdateCheck.request(prefs) { remote ->
+            UpdateCheck.request(prefs, manual = true) { remote ->
                 if (isFinishing || isDestroyed) return@request
                 check.isEnabled = true
                 when {
