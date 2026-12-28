@@ -1,0 +1,35 @@
+name: Feature request
+description: Suggest an improvement to Switchyard.
+title: "[Feature]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing issues first. This request is public; do not share real addresses, passwords, cookies, tokens, alert keys, or personal data.
+        Use the [security policy](https://github.com/Tickip/switchyard/security/policy) for suspected vulnerabilities.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the workflow or limitation you encounter.
+    validations:
+      required: true
+  - type: textarea
+    id: improvement
+    attributes:
+      label: Suggested improvement
+      description: What would make that workflow better?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or considerations
+      description: Optional workarounds, privacy or accessibility concerns, or examples using fictional data.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy and duplicates
+      options:
+        - label: I checked for related issues and removed private information from this request and its attachments.
+          required: true
