@@ -46,6 +46,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     private lateinit var prompter: LoginPrompter
     private lateinit var links: LinkPrompter
     private lateinit var picker: SitePicker
+    private lateinit var pageTools: PageTools
     private lateinit var updater: Updater
     private lateinit var downloadBar: Bar
 
@@ -95,6 +96,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         prompter = LoginPrompter(this, logins)
         links = LinkPrompter(this)
         picker = SitePicker(this, prefs, this)
+        pageTools = PageTools(this, current = { shown }, openOutside = ::openOutside)
         updater = Updater(this, prefs, Bar(findViewById(R.id.update_bar)))
         downloadBar = Bar(findViewById(R.id.download_bar))
         stage = findViewById(R.id.stage)
@@ -127,6 +129,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        pageTools.dismiss()
         takeIntent(intent)
     }
 
@@ -170,6 +173,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     override fun onPause() {
         onScreen = false
+        pageTools.dismissMenu()
         settle()
         tabs.values.forEach { it.flush() }
         super.onPause()
@@ -195,6 +199,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         picker.hide()
         links.hide()
         prompter.hide()
+        pageTools.dismiss()
         appNotice?.dismiss()
         fileCallback?.onReceiveValue(null)
         fileCallback = null
@@ -213,6 +218,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     @Deprecated("Activity back handling; targetSdk 34 still delivers it")
     override fun onBackPressed() {
+        if (pageTools.closeFind()) return
         // At the first page: put the app in the background instead of closing it.
         if (shown?.goBack() != true) moveTaskToBack(true)
     }
@@ -281,6 +287,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         val isNew = site.id !in tabs
         val tab = tabFor(site)
         val before = shown
+        if (before !== tab || url != null || fresh || empty) pageTools.dismiss()
         shown = tab
         prefs.currentId = site.id
         if (before !== tab) {
@@ -318,6 +325,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         recent.remove(id)
         val tab = tabs.remove(id) ?: return
         if (shown === tab) {
+            pageTools.dismiss()
             shown = null
             prompter.hide()
             links.hide()
@@ -330,6 +338,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     private fun render() {
         val tab = shown
         val problem = tab?.problem
+        pageTools.update()
         progress.visibility = if (tab != null && tab.loading >= 0 && problem == null) View.VISIBLE else View.GONE
         progress.progress = tab?.loading ?: 0
         if (tab == null || tab.loading < 0) swipe.isRefreshing = false
@@ -442,6 +451,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     override fun onTabGone(tab: SiteTab, crashed: Boolean) {
         val site = tab.site
         val wasShown = shown === tab
+        if (wasShown) pageTools.dismissDeadPage()
         forgetTab(site.id)
         if (!wasShown) return
         if (crashed) {
@@ -453,7 +463,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         } // else onResume opens it.
     }
 
-    override fun canAsk(tab: SiteTab) = onScreen && shown === tab && !links.isUp && !prompter.isUp && !picker.isUp && appNotice?.isShowing != true
+    override fun canAsk(tab: SiteTab) = onScreen && shown === tab && !links.isUp && !prompter.isUp && !picker.isUp && !pageTools.isMenuUp && appNotice?.isShowing != true
 
     override fun askToOpen(tab: SiteTab, siteId: String?, uri: Uri) {
         val url = uri.toString()
@@ -531,7 +541,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     }
 
     override fun askLogin(tab: SiteTab) {
-        if (shown === tab && !links.isUp) prompter.showNext(tab)
+        if (shown === tab && !links.isUp && !pageTools.isMenuUp) prompter.showNext(tab)
     }
 
     override fun askDownload(tab: SiteTab) {
@@ -605,7 +615,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     override fun startPage(site: Site) = open(site, site.url)
 
-    override fun reloadPage() { shown?.reload() }
+    override fun reloadPage() { pageTools.dismiss(); shown?.reload() }
 
     override fun edit(site: Site?) =
         startActivity(Intent(this, EditSiteActivity::class.java).putExtra(HomeScreen.EXTRA_SITE_ID, site?.id))
@@ -638,7 +648,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     @SuppressLint("ClickableViewAccessibility") // A tap ends in performClick, which TalkBack uses too.
     private fun setUpSwitchButton() {
-        switchButton.setOnClickListener { picker.show() }
+        switchButton.setOnClickListener { pageTools.dismiss(); picker.show() }
         stage.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
             if (r - l != oldR - oldL || b - t != oldB - oldT) placeButton()
         }

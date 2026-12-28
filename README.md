@@ -26,6 +26,12 @@ no signing key, password or token is stored in it or its history.
   folder. The app asks first when a site starts a download by itself, and always
   for files that can install an app.
 - **Pull down to refresh** at the very top of a page, with a switch per site.
+- **Page tools.** See the actual address (including whether it is outside the
+  saved site’s origin), copy or share it, or open it in the browser. Addresses
+  can contain private information; review them before sharing. Find text on the
+  current page, or choose Print to use Android’s print screen or save a PDF.
+  Printing uses the currently loaded page; print buttons inside websites are
+  not supported by Android WebView itself.
 - **Every site on its own.** Each site has its own cookies, logins and stored
   data, also when several run on one machine under different ports.
 - **Links** within a site stay there. A link to another site in your list

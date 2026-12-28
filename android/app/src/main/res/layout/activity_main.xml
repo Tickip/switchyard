@@ -4,6 +4,41 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
+    <!-- Native page controls occupy their own space; they never cover the draggable site switcher. -->
+    <LinearLayout
+        android:id="@+id/page_toolbar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/surface"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingEnd="4dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/page_site_name"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/text" />
+
+        <Button
+            android:id="@+id/page_menu"
+            style="?android:attr/borderlessButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="@string/page_tools" />
+    </LinearLayout>
+
+    <include
+        android:id="@+id/find_panel"
+        layout="@layout/find_panel"
+        android:visibility="gone" />
+
     <!-- Everything but the bars, so the round button never ends up under one. -->
     <FrameLayout
         android:id="@+id/stage"
