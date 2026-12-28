@@ -299,10 +299,37 @@ the background check described above. The answer is JSON, 64 KB at most:
 1. On your phone, open the
    [`android-latest` release](../../releases/tag/android-latest) and download
    `switchyard-android.apk`.
-2. Open the downloaded file. Android asks you to allow installs from your
-   browser. Allow it, go back and tap **Install**.
+2. Open the downloaded file. If Android asks, allow installs from the browser
+   (or file manager) that opened the APK, then return to the installation screen.
+   Check that the app is Switchyard before tapping **Install**. Only use the
+   APK from the linked GitHub release.
 3. Open **Switchyard** and add your first site, for example `example.com`,
    or `nas.local:8080` for a device at home.
+
+### Android developer verification
+
+*Last checked: December 27, 2026.*
+
+Google is introducing an extra Android check that links an app's package
+name and signing key to a developer's verified identity. The check is
+separate from the usual permission to install apps from your browser or
+file manager.
+
+From September 30, 2026, the first phase applies to participating app
+stores in Brazil, Indonesia, Singapore and Thailand on certified phones
+and tablets running Android 8 or newer. Installations directly from a
+website, including Switchyard's GitHub APK, are outside that first phase.
+Google plans to extend verification worldwide in 2027; the exact timing for
+additional regions and distribution methods can change.
+
+If verification applies on your device and an app is not registered,
+Android may refuse both a new installation and an update. This README
+does not confirm Switchyard's registration status. If Android refuses the APK,
+leave its security protections enabled, check the official
+[Android verification timeline](https://developer.android.com/developer-verification)
+and [FAQ](https://developer.android.com/developer-verification/guides/faq),
+and check the project's releases for current guidance. Don't uninstall an
+existing copy just to retry an update.
 
 ### Updates
 
@@ -311,7 +338,10 @@ there is one, a bar at the bottom offers **Update**: the app downloads it,
 checks that it is Switchyard, newer, and signed with the same key, and then
 opens Android's install screen. The first time, Android asks you to allow
 Switchyard to install apps. You can also tap **Check for updates** in
-**Settings**. Your sites and logins stay across updates.
+**Settings**. Your sites and logins stay across successful updates. Android
+still makes the final decision about installation, including developer
+verification where applicable. If it refuses an update, see the
+[verification guidance above](#android-developer-verification).
 
 ## Build
 
@@ -336,6 +366,11 @@ are set, and with the Android debug key otherwise:
 - `SWITCHYARD_KEYSTORE_PASSWORD`: its password (store and key)
 
 ### Publish a release
+
+Before publishing, recheck the official verification timeline and FAQ linked
+in [Android developer verification](#android-developer-verification).
+Update the dated guidance if
+the rollout or requirements have changed.
 
 Bump `versionCode` and `versionName`, commit, push, then run:
 
