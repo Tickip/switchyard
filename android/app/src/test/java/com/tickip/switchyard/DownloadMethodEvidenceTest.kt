@@ -7,6 +7,23 @@ class DownloadMethodEvidenceTest {
     private val url = "https://example.com/file?test=fixture"
     private val finalUrl = "https://example.com/final"
 
+    @Test fun pendingRequestProtectsIdleTabUntilProofConsumedOrExpired() {
+        var now = 0L
+        val evidence = DownloadMethodEvidence { now }
+        assertFalse(evidence.hasPending())
+        evidence.expect(url, "GET")
+        assertTrue(evidence.hasPending())
+        evidence.observe(url, "GET")
+        val proof = requireNotNull(evidence.claim(url))
+        assertTrue(evidence.hasPending())
+        assertTrue(evidence.take(proof))
+        assertFalse(evidence.hasPending())
+        evidence.expect(finalUrl, "GET")
+        assertTrue(evidence.hasPending())
+        now = DownloadMethodEvidence.TTL_MS
+        assertFalse(evidence.hasPending())
+    }
+
     @Test fun exactObservedGetOnlyAndOneUse() {
         val evidence = DownloadMethodEvidence { 100L }
         evidence.expect(url, "GET")

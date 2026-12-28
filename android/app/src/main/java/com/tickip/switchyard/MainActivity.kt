@@ -477,15 +477,17 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     @Deprecated("Legacy Activity Back on API 29–32")
     override fun onBackPressed() = handleBack()
 
+    /** Native modal ownership is shared by Back and new page consent. */
+    private fun competingModal() = picker.isUp || links.isUp || prompter.isUp || pageTools.isMenuUp ||
+        positionDialog?.isShowing == true || appNotice?.isShowing == true ||
+        browserDialog?.isShowing == true || completedDialogs.isShowing
+
     /** Only this resumed Activity's unobscured window can navigate its shown page. */
     private fun handleBack() {
-        val competingModal = picker.isUp || links.isUp || prompter.isUp || pageTools.isMenuUp ||
-            positionDialog?.isShowing == true || appNotice?.isShowing == true ||
-            browserDialog?.isShowing == true
         // External Android pickers/permission windows remove our focus or
         // pause us. A retained result tombstone alone is not a visible modal.
         val owned = BackOrder.owns(onScreen && !isFinishing && !isDestroyed,
-            hasWindowFocus(), rebuildingChrome, competingModal)
+            hasWindowFocus(), rebuildingChrome, competingModal())
         val imeVisible = Build.VERSION.SDK_INT >= 30 &&
             window.decorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
         fun liveTab(): SiteTab? = shown?.takeIf { it.isCurrent() && it.problem == null &&
@@ -929,9 +931,8 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         }
     }
 
-    override fun canAsk(tab: SiteTab) = onScreen && !rebuildingChrome && shown === tab && tab.isCurrent() && !fullscreen.isShowing &&
-        !links.isUp && !prompter.isUp && !picker.isUp && !pageTools.isMenuUp && positionDialog?.isShowing != true &&
-        appNotice?.isShowing != true && browserDialog?.isShowing != true && !completedDialogs.isShowing
+    override fun canAsk(tab: SiteTab) = onScreen && !isFinishing && !isDestroyed && hasWindowFocus() &&
+        !rebuildingChrome && shown === tab && tab.isCurrent() && !fullscreen.isShowing && !competingModal()
 
     override fun askToOpen(tab: SiteTab, siteId: String?, uri: Uri) {
         val url = uri.toString()
@@ -1162,7 +1163,8 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     override fun onDownloadResult(text: String, ok: Boolean, file: CompletedFile?) {
         // Keep the latest completed file available; earlier completed rows remain in Settings.
         lastDownloadNotice = if (file != null) DownloadNotice(text, R.string.download_file_options, {
-            if (onScreen && hasWindowFocus() && !fullscreen.isShowing && !completedDialogs.isShowing) {
+            if (onScreen && !isFinishing && !isDestroyed && hasWindowFocus() &&
+                !rebuildingChrome && !fullscreen.isShowing && !competingModal()) {
                 completedDialogs.showFile(file)
             }
         }) else DownloadNotice(text, autoDismiss = ok)

@@ -23,6 +23,13 @@
 - Pinned the verified Gradle wrapper distribution checksum and documented dependency upgrade/verification and both distribution runtime audits. Full independently verified dependency metadata and upgrades remain pending ([#34](../../issues/34)).
 - Shortened the README into a quick start, with detailed usage/security and release guides ([#38](../../issues/38)); documented trusted HTTPS CA setup and limitations, leaving client-certificate authentication unimplemented ([#19](../../issues/19)).
 
+
+- Prepared inset-aware edge layout and committed platform Back with native modal ownership; physical predictive-gesture and layout checks remain ([#28](../../issues/28)).
+- Added session-only completed download choices, verified MediaStore file Open/Share, progress/cancellation across approved generated-file capture and fail-closed HTTP method evidence. Unknown method or ambiguous request callbacks cannot be replayed; use the website's browser fallback instead ([#17](../../issues/17)).
+- Added pressure-based idle WebView release and protected pending interactions, active pages, and eligible background alerts. No new background timer/service or periodic polling; actual battery and device memory measurements remain ([#31](../../issues/31)).
+- Recorded both exact offline release runtime dependency graphs, licenses and cache scope; full independently trusted artifact verification and packaged notice audit remain pending ([#34](../../issues/34)).
+- Prepared an explicitly opted-in synthetic README screenshot capture on the existing isolated hosted emulator, with mandatory tests retained before capture and short-lived reviewed-candidate artifacts. No screenshots are included yet ([#38](../../issues/38)).
+
 Validation status: device/emulator and physical backup/transfer checks remain outstanding; the repository's private vulnerability-reporting setting is separate from the committed #37 documentation. No production APK has been signed or published.
 
 Future releases use dated sections (for example, `## 0.4.3 - YYYY-MM-DD`); the release tool reads the matching section as release notes. Existing historical releases are not reconstructed.
