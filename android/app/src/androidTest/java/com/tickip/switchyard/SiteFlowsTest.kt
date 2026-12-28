@@ -31,6 +31,7 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.UUID
+import java.util.regex.Pattern
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -438,7 +439,7 @@ class SiteFlowsTest {
                     assertEquals("text/plain", completed?.mime)
                     assertNull(CompletedDownloads.read(context.contentResolver, requireNotNull(downloadUri), 1))
                     // The app offers actions, but never launches another app on completion alone.
-                    text(label(R.string.download_file_options)).click()
+                    fileOptions(requireNotNull(completed)).click()
                     assertTrue(find(By.res("android", "button1")).text.equals(label(R.string.download_file_open), ignoreCase = true))
                     assertTrue(find(By.res("android", "button3")).text.equals(label(R.string.download_file_share), ignoreCase = true))
                     find(By.res("android", "button2")).click()
@@ -476,6 +477,56 @@ class SiteFlowsTest {
                 }
             }
         }
+    }
+
+    /** Require the actual saved-file action, not just the appearance of a MediaStore row. */
+    private fun fileOptions(expected: CompletedFile): UiObject2 {
+        val label = label(R.string.download_file_options)
+        val selector = By.res(pkg, "bar_action").text(Pattern.compile(
+            Pattern.quote(label), Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE,
+        ))
+        val action = device.wait(Until.findObject(selector), timeout)
+        // If the bar is absent, tell the next run whether publication proof,
+        // pending work or native accessibility/visibility is missing. Never
+        // log the URI, filename, contents, displayed message or credentials.
+        var remembered = false
+        var available = false
+        var active = false
+        var barShown = false
+        var actionShown = false
+        var actionMatches = false
+        var actionEnabled = false
+        var savedMessage = false
+        var noActionsMessage = false
+        var focused = false
+        instrumentation.runOnMainSync {
+            val exact = CompletedDownloads.snapshot().firstOrNull {
+                it.name == expected.name && it.mime == expected.mime && it.size == expected.size
+            }
+            remembered = exact != null
+            active = Downloads.hasActive
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<MainActivity>().singleOrNull() ?: return@runOnMainSync
+            available = exact != null && CompletedDownloads.available(activity, exact)
+            focused = activity.hasWindowFocus()
+            val bar = activity.findViewById<View>(R.id.download_bar)
+            val button = bar.findViewById<TextView>(R.id.bar_action)
+            val message = bar.findViewById<TextView>(R.id.bar_text)
+            barShown = bar.isShown
+            actionShown = button.isShown
+            actionEnabled = button.isEnabled
+            actionMatches = button.text.toString().equals(label, ignoreCase = true)
+            savedMessage = message.text.toString() == activity.getString(R.string.download_done, activity.displayLabel(expected.name))
+            noActionsMessage = message.text.toString() == activity.getString(
+                R.string.download_done_no_actions, activity.displayLabel(expected.name),
+            )
+        }
+        val diagnostics = "remembered=$remembered available=$available active=$active bar=$barShown " +
+            "actionShown=$actionShown actionEnabled=$actionEnabled actionMatches=$actionMatches " +
+            "savedMessage=$savedMessage noActionsMessage=$noActionsMessage focused=$focused"
+        check(action != null && remembered && available && barShown && actionShown && actionEnabled &&
+            actionMatches && savedMessage) { "Verified completion action not ready: $diagnostics" }
+        return requireNotNull(action)
     }
 
     private fun findDownload(name: String): Uri? {
