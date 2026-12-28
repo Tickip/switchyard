@@ -146,8 +146,9 @@
 - **Home screen icons.** Give a site its own icon that opens the app right there.
 - **Save the list to a file** and bring it back, on this phone or another one.
   This private recovery backup holds names, full addresses, login and alert
-  addresses, and settings (alert switches too), but not stored passwords or login
-  credentials. Full URLs or names can themselves contain access tokens or other
+  addresses, and settings (alert switches too), but not stored passwords,
+  login cookies, site alert keys, custom icon letters or pictures. Full URLs
+  or names can themselves contain access tokens or other
   sensitive information; keep the file private and use a trusted file destination.
   Settings also offers a separate **sanitized sharing copy**, previewed before
   saving. It includes only distinct normalized origins (scheme, host and port);
