@@ -12,6 +12,7 @@
 - Added search, optional groups and drag/accessibility ordering for long site lists. Group and display preferences travel only in the complete backup; browser-only mode remains device-local (#9).
 - Added deliberate reset of a dedicated site's saved profile (including shared entries), fail-closed stale callback checks and a document-bound file chooser (#21).
 - Prepared an optional F-Droid build without the built-in updater or installer and with confirmation for every website download. Eligibility review, scanner, screenshots and submission remain outstanding (#40).
+- Prepared version-specific release archives with verified compatibility updates, a keyless offline preflight, and synthetic failure/concurrent-writer tests; no real publication was performed (#35).
 - Added read-only GitHub checks and a local-server Android WebView smoke fixture (#33). Hosted CI setup was repaired after its first attempt failed to locate the SDK; device smoke status remains to be verified.
 
 Validation status: device/emulator and physical backup/transfer checks remain outstanding; the repository's private vulnerability-reporting setting is separate from the committed #37 documentation. No APK has been released or signed.
