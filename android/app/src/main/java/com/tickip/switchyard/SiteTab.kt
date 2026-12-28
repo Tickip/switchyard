@@ -681,7 +681,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
                 LoginRule.Action.OPEN_LOGIN_PAGE -> {
                     guard.onOpened(now)
                     val login = site.loginUrl!!
-                    view.post { if (isCurrent() && !blockedSignIn(login)) web.loadUrl(login) }
+                    view.post { if (isCurrent() && Address.safeNetworkUrl(login) && Address.sameOrigin(login, site.url) && !blockedSignIn(login)) web.loadUrl(login) }
                 }
             }
         }
@@ -809,6 +809,11 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
 
     private fun download(url: String, userAgent: String?, disposition: String?, type: String?, size: Long, source: WebView = web) {
         if (!isCurrent()) return
+        val scheme = url.substringBefore(':', "").lowercase()
+        if ((scheme == "http" || scheme == "https") && !DownloadRules.allowedHop(url, site.url, Prefs.listedOrigins)) {
+            host.downloadFailed(R.string.download_unknown)
+            return
+        }
         val generated = url.startsWith("blob:") || url.startsWith("data:")
         if (generated && (problem != null || source !== web || !Address.sameOrigin(web.url, site.url))) {
             downloads.onNewPage()

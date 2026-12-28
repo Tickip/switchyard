@@ -876,7 +876,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
             Toast.makeText(this, it.messageRes(), Toast.LENGTH_LONG).show()
             return
         }
-        SiteChanges.listChanged(this, prefs, proposed)
+        if (!SiteChanges.listChanged(this, prefs, proposed)) return
         catchUp()
     }
 
@@ -1013,6 +1013,11 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     }
 
     override fun openOutside(uri: Uri) {
+        val scheme = uri.scheme?.lowercase()
+        if ((scheme == "http" || scheme == "https") && !Address.safeNetworkUrl(uri.toString())) {
+            sayBlocked(R.string.bad_address)
+            return
+        }
         try {
             startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
         } catch (_: ActivityNotFoundException) {

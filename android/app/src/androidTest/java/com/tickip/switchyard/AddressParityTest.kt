@@ -48,6 +48,7 @@ class AddressParityTest {
                 "https://b\u00fccher\u3002example/",
                 "https://xn--fa-hia.example/",
                 "https://fass.example/",
+                "https://\u212a.example/",
                 "http://my_box:8080/",
                 "https://EXAMPLE.invalid.:443/",
                 "http://192.0.2.123:80/",
@@ -64,6 +65,7 @@ class AddressParityTest {
             }
             assertEquals("https://xn--fa-hia.example/", Address.normalize("https://fa\u00df.example/"))
             assertEquals("http://[::1]:81/", Address.normalize("http://[0:0:0:0:0:0:0:1]:81/"))
+            assertFalse(Address.safeNetworkUrl("https://\u212a.example/"))
 
             for (alias in listOf("127.1", "0177.0.0.1", "0x7f000001", "2130706433", "127.0.0.1.")) {
                 val raw = "http://$alias/"

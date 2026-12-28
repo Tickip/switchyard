@@ -215,7 +215,7 @@ class SettingsActivity : Activity() {
     /** Says exactly what either choice does; nothing changes before one is tapped. */
     private fun confirmImport(parsed: SiteFile.Parsed.Ok) {
         val before = prefs.sites
-        if (legacyCollision(before, parsed.sites)) return importRefused(R.string.address_review_collision)
+        if (AddressChanges.importCollision(before, parsed.sites)) return importRefused(R.string.address_review_collision)
         val plan = ImportPlan(before, parsed.sites)
         val replacement = plan.replace()
         val added = plan.add()
@@ -248,24 +248,14 @@ class SettingsActivity : Activity() {
         dialog.show()
     }
 
-    private fun legacyCollision(before: List<Site>, after: List<Site>): Boolean {
-        val legacy = before.filter { it.requiresAddressReview }
-        val active = after.filterNot { it.requiresAddressReview }
-        val newlyActive = active.filter { candidate -> before.none { it.id == candidate.id && it.url == candidate.url } }
-        val protected = legacy.flatMap { Address.protectedOrigins(it.url) }.toSet()
-        val removed = legacy.filter { old -> after.none { it.id == old.id } }.flatMap { Address.protectedOrigins(it.url) }.toSet()
-        return newlyActive.any { Address.origin(it.url) in protected } ||
-            active.any { Address.origin(it.url) in removed }
-    }
-
     private fun applyImport(sites: List<Site>, recovery: Boolean = false) {
-        if (legacyCollision(prefs.sites, sites)) return importRefused(R.string.address_review_collision)
+        if (AddressChanges.importTransitionCollision(prefs.sites, sites)) return importRefused(R.string.address_review_collision)
         if (recovery) {
             if (SiteFile.size(sites).recoveryLimit != null) return importRefused(R.string.import_too_large)
         } else {
             SiteFile.changeLimit(prefs.sites, sites)?.let { return importRefused(it.messageRes()) }
         }
-        SiteChanges.listChanged(this, prefs, sites)
+        if (!SiteChanges.listChanged(this, prefs, sites)) return
         if (sites.any { it.hasAlerts }) Alerts.askPermission(this, REQUEST_NOTIFICATIONS)
         toast(R.string.import_done)
     }

@@ -97,7 +97,7 @@ object Address {
     fun safeNetworkUrl(url: String?): Boolean {
         if (url == null || url.any { it.isWhitespace() || it.isISOControl() || it == '\\' }) return false
         val p = parseWritten(url) ?: return false
-        return !p.hasUser && strictHost(p.host) == p.host.lowercase()
+        return !p.hasUser && p.host.all { it.code < 128 } && strictHost(p.host) == p.host.lowercase()
     }
 
     /** Also protect the actual endpoint of a quarantined numeric/IPv6 alias. */

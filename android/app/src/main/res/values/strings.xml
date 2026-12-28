@@ -177,6 +177,10 @@
     <string name="address_review_row">%1$s - Review address</string>
     <string name="address_review_text">This older address does not match the canonical destination used by the browser. It is kept in your list and private backup, but will not be opened or checked automatically. Review it in Edit site. Nothing has been moved or merged.</string>
     <string name="address_review_invalid">Enter a valid address. For an IPv4 address, use four ordinary decimal numbers separated by dots.</string>
+    <string name="address_review_unsupported">This WebView uses shared browsing storage. A corrected identity cannot be guaranteed fresh, so nothing was changed. Update Android System WebView and Chrome, then fully restart Switchyard before reviewing this address.</string>
+    <string name="address_review_save_failed">The address could not be saved with fresh storage. No profile deletion was requested.</string>
+    <string name="address_review_save_uncertain">The address change could not be confirmed. Old storage is protected from automatic cleanup. Reopen Switchyard before relying on the change.</string>
+    <string name="address_review_cleanup_later">The corrected address starts fresh, but the old profile is protected from cleanup. Old data may remain until manual recovery.</string>
     <string name="address_review_confirm_title">Change this older address?</string>
     <string name="address_review_confirm_text">Saved identity: %1$s\nNew identity: %2$s\n\nChanging it starts fresh browsing storage. Saved logins, alert keys and history do not transfer; existing notification, cleartext and app-identification grants reset. Alert/background switches remain as edited. Keep a private backup if you need the original entry. No other profile will be joined.</string>
     <string name="address_review_confirm">Change and start fresh</string>

@@ -153,6 +153,7 @@ class SiteProbe(
 
     /** One request. The body is there only for a 200, when wanted, and when it isn't far too long. */
     private fun get(url: String, authorization: String?, alertsKey: String? = null, wantBody: Boolean = true, identify: Boolean = false): Answer {
+        if (!Address.safeNetworkUrl(url)) throw IOException("unsafe address")
         val conn = URL(url).openConnection() as HttpURLConnection
         try {
             conn.instanceFollowRedirects = false

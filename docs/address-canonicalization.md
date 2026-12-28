@@ -25,7 +25,13 @@
   asks for confirmation. A change of address starts fresh storage without
   moving credentials or old grants. Collisions with another saved profile
   (including a quarantined alias) are refused until the user resolves them.
-  No automatic cookie or credential migration/merge.
+  No automatic cookie or credential migration/merge. Correction requires
+  dedicated WebView profiles; it is refused when the WebView falls back to
+  shared storage. An old shared cookie jar may already contain sessions
+  obtained through legacy aliases: quarantine is not proof that such
+  pre-existing shared sessions were revoked. A reviewed correction reserves
+  a verified unused profile name and uses durable cleanup protection and
+  commit/rollback before requesting any old-profile cleanup.
 - Complete private backup retains every original entry. Format-1 import
   with a previously accepted address/endpoint that would be rekeyed or
   refused now is rejected before generating IDs or offering replacement.
@@ -35,7 +41,10 @@
 
 The historical `Address.origin` remains a stored identity key. Active HTTP(S)
 routes, request isolation, downloads, direct app loads and alert probes
-require `Address.safeNetworkUrl`. Runtime HTTP origin comparisons operate
+require `Address.safeNetworkUrl` (literal ASCII authority, after user
+normalization). The download callback, initial cookie acquisition, every
+redirect, HTTP connection and authentication retry require that same
+guard, without silently normalizing an incoming authority. Runtime HTTP origin comparisons operate
 only on the accepted canonical subset; untrusted unsupported authority
 spellings fail closed instead of bypassing a listed-origin guard.
 
@@ -56,7 +65,13 @@ On a disposable site list also confirm: old compressed and expanded IPv6
 with distinct profiles remain distinct after restart, ordinary unrelated
 edits/imports do not move them; quarantine notice and alerts don't issue
 network requests; explicit correction warns and refuses collision;
-canonical entries continue to retain profile/history/permissions; complete
+with a quarantined entry previously permitting notifications and cleartext,
+correct it via Check Now, then save again without changing switches and
+verify both saved grants remain ASK/false and app-identification is off;
+an existing feed key must not appear or be reused (a new typed key may be
+saved only for the new committed identity). Refuse correction on shared
+storage. Simulate durable write failure using the protected-write test
+fixtures; old profile and private backup remain recoverable. Canonical entries continue to retain profile/history/permissions; complete
 backup and recovery still preserve/refuse as described. URLs, credentials
 or profile data must not be logged during these tests.
 

@@ -16,9 +16,24 @@ object DownloadRules {
      * another host than the one [Address] sees, which is the one that gets checked.
      */
     fun redirect(from: String, location: String): String? {
+        if (!Address.safeNetworkUrl(from) || location.any { it.isWhitespace() || it.isISOControl() || it == '\\' }) return null
+        val scheme = location.substringBefore(':', "").lowercase()
+        // Check any explicitly supplied authority before Java URL parsing can
+        // reinterpret it. Resolve a relative path only within the accepted subset.
+        val absolute = when {
+            location.startsWith("//") -> Address.parse(from)!!.scheme + ":" + location
+            scheme == "http" || scheme == "https" -> location
+            else -> null
+        }
+        if (absolute != null && !Address.safeNetworkUrl(absolute)) return null
         val to = try { URL(URL(from), location) } catch (_: MalformedURLException) { return null }
-        return to.toString().takeIf { url -> Address.parse(url)?.host == to.host.lowercase() }
+        return to.toString().takeIf { url -> Address.safeNetworkUrl(url) && Address.parse(url)?.host == to.host.lowercase() }
     }
+
+    /** No URL normalization before cookies or credentials, even on a redirect or auth retry. */
+    fun allowedHop(url: String, siteUrl: String, listed: Set<String>): Boolean =
+        Address.safeNetworkUrl(siteUrl) && Address.safeNetworkUrl(url) &&
+            !RequestRule.isBlocked(url, Address.origin(siteUrl), listed)
 
     private val extended = Regex("""filename\*\s*=\s*([\w-]+)'[^']*'([^;\s]+)""", RegexOption.IGNORE_CASE)
     private val quoted = Regex("""filename\s*=\s*"((?:[^"\\]|\\.)*)"""", RegexOption.IGNORE_CASE)

@@ -90,6 +90,26 @@ class DownloadRulesTest {
         assertFalse(RequestRule.isBlocked("http://10.0.0.1/", "http://10.0.0.2:80", emptySet()))
     }
 
+    @Test fun everyDownloadHopRequiresLiteralCanonicalHttpAuthority() {
+        val own = "https://example.com/"
+        val local = "http://localhost:8080/"
+        assertTrue(DownloadRules.allowedHop("https://example.com/file", own, emptySet()))
+        assertTrue(DownloadRules.allowedHop("https://cdn.example.com/file", own, emptySet()))
+        for (unsafe in listOf("ftp://example.com/file", "file:///private", "data:text/plain,x",
+            "http://127.1/file", "http://[0:0:0:0:0:0:0:1]/file", "http://%65xample.com/file",
+            "https://user@example.com/file", "https://\u212a.example/file")) {
+            assertFalse(unsafe, DownloadRules.allowedHop(unsafe, local, emptySet()))
+            assertNull(unsafe, DownloadRules.redirect(local, unsafe))
+            assertFalse(unsafe, RequestRule.mayCarryCookies(unsafe, local))
+        }
+        assertNull(DownloadRules.redirect(local, "//127.1/file"))
+        assertNull(DownloadRules.redirect(local, "http:127.1/file"))
+        assertNull(DownloadRules.redirect(local, " //example.com/file"))
+        assertEquals("http://localhost:8080/file", DownloadRules.redirect(local, "/file"))
+        assertFalse(DownloadRules.allowedHop("http://127.0.0.1/file", local, Address.protectedOrigins("http://127.1/")))
+        assertFalse(DownloadRules.allowedHop("https://example.com/file", "http://127.1/", emptySet()))
+    }
+
     @Test fun namesCannotHideTheirEnding() {
         assertEquals("a_gpj.apk", name("http://h/", "attachment; filename=\"a\u202Egpj.apk\""))
         assertEquals("a_b.txt", name("http://h/a%E2%80%A8b.txt"))

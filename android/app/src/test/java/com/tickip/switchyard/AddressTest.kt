@@ -62,6 +62,10 @@ class AddressTest {
             assertNull(bad, Address.normalize(bad))
             assertFalse(bad, Address.safeNetworkUrl(bad))
         }
+        // Non-ASCII written network authorities are not canonical merely because
+        // Unicode lowercase can collapse them to ASCII (Kelvin sign -> k).
+        assertFalse(Address.safeNetworkUrl("https://\u212a.example/"))
+        assertTrue(Address.safeNetworkUrl("https://k.example/"))
         assertEquals("https://fass.example/", Address.normalizeStored("https://fass.example/"))
         assertEquals("https://xn--fa-hia.example/", Address.normalize("https://xn--fa-hia.example/"))
         assertFalse(Address.sameOrigin("https://fass.example/", "https://xn--fa-hia.example/"))

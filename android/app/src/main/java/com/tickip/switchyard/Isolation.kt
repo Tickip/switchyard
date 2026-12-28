@@ -160,6 +160,7 @@ object RequestRule {
      * host's cookies to all its ports; here another port on the same host gets none.
      */
     fun mayCarryCookies(url: String, own: String): Boolean {
+        if (!Address.safeNetworkUrl(url) || !Address.safeNetworkUrl(own)) return false
         val to = Address.parse(url) ?: return false
         val from = Address.parse(own) ?: return false
         return to.origin == from.origin || to.host != from.host

@@ -399,28 +399,51 @@ object SiteChanges {
                 if (current.firstOrNull { it.id == site.id } != site) {
                     android.widget.Toast.makeText(activity, R.string.site_icon_changed, android.widget.Toast.LENGTH_LONG).show()
                 } else {
-                    listChanged(activity, prefs, SiteList.remove(current, site.id))
-                    done()
+                    if (listChanged(activity, prefs, SiteList.remove(current, site.id))) done()
                 }
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
     }
 
-    /** Saves a changed list and tidies up what belonged to sites that are gone or moved. */
-    fun listChanged(activity: Activity, prefs: Prefs, sites: List<Site>) {
+    /** The sole origin-changing write path. Validate before storage or credential side effects. */
+    fun listChanged(activity: Activity, prefs: Prefs, sites: List<Site>, reviewed: Set<String> = emptySet()): Boolean {
         val before = prefs.sites
-        prefs.sites = sites
-        closeBrowserTabs?.invoke(prefs.sites.filter { it.externalBrowser }.mapTo(mutableSetOf()) { it.id })
-        val left = before.map { it.url } - sites.map { it.url }.toSet()
-        if (left.isNotEmpty()) LoginStore(activity).forget { scope -> left.any { scope.isFor(it) } && sites.none { scope.isFor(it.url) } }
+        fun refuse(message: Int): Boolean {
+            android.widget.Toast.makeText(activity, message, android.widget.Toast.LENGTH_LONG).show()
+            return false
+        }
+        AddressChanges.refusal(before, sites, reviewed, Profiles.supported)?.let { return refuse(it.messageRes()) }
+        val previous = before.associateBy { it.id }
+        val correcting = sites.filter { candidate ->
+            previous[candidate.id]?.let { it.requiresAddressReview && it.url != candidate.url } == true
+        }
+        if (correcting.size > 1) return refuse(R.string.address_review_text)
+        if (correcting.isNotEmpty()) {
+            val id = correcting.single().id
+            // Don't rotate or clean up an old profile until the new identity is durable.
+            val fresh = try { Profiles.freshStorage(before) } catch (_: Exception) { null }
+                ?: return refuse(R.string.address_review_save_failed)
+            val result = try { prefs.correctLegacyAddress(before, sites, id, fresh) }
+                catch (_: Exception) { ResetWrite.Result.UNCERTAIN }
+            when (result) {
+                ResetWrite.Result.FAILED -> return refuse(R.string.address_review_save_failed)
+                ResetWrite.Result.UNCERTAIN -> return refuse(R.string.address_review_save_uncertain)
+                ResetWrite.Result.ROTATED_PROTECTED -> android.widget.Toast.makeText(
+                    activity, R.string.address_review_cleanup_later, android.widget.Toast.LENGTH_LONG).show()
+                ResetWrite.Result.ROTATED -> Unit
+            }
+        } else prefs.sites = sites
+        val persisted = prefs.sites
+        closeBrowserTabs?.invoke(persisted.filter { it.externalBrowser || it.requiresAddressReview }.mapTo(mutableSetOf()) { it.id })
+        val left = before.map { it.url } - persisted.map { it.url }.toSet()
+        if (left.isNotEmpty()) LoginStore(activity).forget { scope -> left.any { scope.isFor(it) } && persisted.none { scope.isFor(it.url) } }
         Profiles.removeUnused(prefs)
-        val current = prefs.sites
-        // Do not delete image files after an asynchronous preferences apply.
-        // Cold startup will reconcile against the on-disk list.
-        HomeScreen.listChanged(activity, current)
-        FeedKeys(activity).keepOnly(sites)
-        Alerts.listChanged(activity, sites)
-        WebNotes.listChanged(activity, prefs.sites)
+        // Do not delete image files after asynchronous preferences apply; cold startup reconciles.
+        HomeScreen.listChanged(activity, persisted)
+        FeedKeys(activity).keepOnly(persisted)
+        Alerts.listChanged(activity, persisted)
+        WebNotes.listChanged(activity, persisted)
+        return true
     }
 }

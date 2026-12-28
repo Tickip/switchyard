@@ -341,6 +341,13 @@ class EditSiteActivity : Activity() {
             save()?.let(next)
             return
         }
+        if (!Profiles.supported) {
+            findViewById<TextView>(R.id.error).apply {
+                setText(R.string.address_review_unsupported)
+                visibility = View.VISIBLE
+            }
+            return
+        }
         val corrected = Address.normalize(address.text.toString())
         if (corrected == null) {
             save()
@@ -377,13 +384,8 @@ class EditSiteActivity : Activity() {
         val url = Address.normalize(address.text.toString()) ?: return say(getString(
             if (old?.requiresAddressReview == true) R.string.address_review_invalid else R.string.bad_address))
         if (old?.requiresAddressReview == true && !reviewedLegacy) return say(getString(R.string.address_review_text))
-        // While accounts are origin-keyed, never move a quarantined entry into an
-        // existing profile, or add a site over another quarantined alias.
-        val origin = requireNotNull(Address.origin(url))
-        if (Address.origin(old?.url) != origin && prefs.sites.any { it.id != old?.id && origin in Address.protectedOrigins(it.url) &&
-                (it.requiresAddressReview || old?.requiresAddressReview == true) }) {
-            return say(getString(R.string.address_review_collision))
-        }
+        val correcting = old?.requiresAddressReview == true
+        if (correcting && !Profiles.supported) return say(getString(R.string.address_review_unsupported))
         val loginUrl = when (val page = Address.loginPage(login.text.toString(), url)) {
             is Address.LoginPage.Ok -> page.url
             Address.LoginPage.Invalid -> return say(getString(R.string.bad_login_page))
@@ -410,10 +412,10 @@ class EditSiteActivity : Activity() {
             alertPrinter = alertPrinter.isChecked,
             alertFeed = alertFeed.isChecked,
             feedUrl = feedUrl,
-            notes = noteChoices.entries.first { it.value == notes.checkedRadioButtonId }.key,
+            notes = if (correcting) NotePermission.ASK else noteChoices.entries.first { it.value == notes.checkedRadioButtonId }.key,
             background = background.isChecked,
-            httpAccepted = old?.httpAccepted == true,
-            identifyApp = identifyApp.isChecked && (old == null || Address.sameOrigin(old.url, url)),
+            httpAccepted = !correcting && old?.httpAccepted == true,
+            identifyApp = !correcting && identifyApp.isChecked && (old == null || Address.sameOrigin(old.url, url)),
             display = SiteDisplay(
                 textZoom = SiteDisplay.TEXT_ZOOMS.getOrElse(textZoom.selectedItemPosition) { 0 },
                 desktop = desktopView.isChecked,
@@ -425,29 +427,41 @@ class EditSiteActivity : Activity() {
             iconImage = if (keepSavedPicture) old?.iconImage else null,
         )
         SiteFile.changeLimit(sites, SiteList.put(sites, site))?.let { return say(getString(it.messageRes())) }
+        AddressChanges.refusal(sites, SiteList.put(sites, site),
+            if (reviewedLegacy && correcting) setOf(site.id) else emptySet(), Profiles.supported)?.let {
+            return say(getString(it.messageRes()))
+        }
         pickedPicture?.let { bytes ->
             val ref = SiteIcons.store(this, id, bytes) ?: return say(getString(R.string.site_icon_save_failed))
             site = site.copy(iconImage = ref)
         }
-        SiteChanges.listChanged(this, prefs, SiteList.put(sites, site))
-        site = prefs.site(id) ?: site
+        val proposed = SiteList.put(sites, site)
+        SiteFile.changeLimit(sites, proposed)?.let { return say(getString(it.messageRes())) }
+        if (!SiteChanges.listChanged(this, prefs, proposed, if (reviewedLegacy && correcting) setOf(site.id) else emptySet())) return null
+        // Use the actual committed list entry, including assigned storage and reset grants.
+        // A Check Now keeps this editor open; stale pre-save switches must not regrant them.
+        val persisted = prefs.site(site.id) ?: return say(getString(R.string.address_review_save_uncertain))
         pickedPicture = null
         keepSavedPicture = true
-        identifyApp.isChecked = site.identifyApp
-        if (old == null) prefs.currentId = site.id
-        // The note on this screen said it already.
-        if (site.alertPrinter && !LoginStore(this).hasRemembered(url)) Alerts.loginTold(this, site)
-        saved = site
-        baseline = SiteEditRevision.fingerprint(site)
+        saved = persisted
+        baseline = SiteEditRevision.fingerprint(persisted)
         updateIcon()
-        if (site.alertFeed) {
+        notes.check(noteChoices.getValue(persisted.notes))
+        identifyApp.isChecked = persisted.identifyApp
+        address.setText(persisted.url)
+        if (old == null) prefs.currentId = persisted.id
+        // The note on this screen said it already.
+        if (persisted.alertPrinter && !LoginStore(this).hasRemembered(persisted.url)) Alerts.loginTold(this, persisted)
+        if (persisted.alertFeed) {
             val keys = FeedKeys(this)
-            if (key != null && !keys.save(site, key)) return say(getString(R.string.feed_key_not_saved))
+            // The field is never populated from the vault. Only a freshly typed key
+            // may be written for the new, committed identity.
+            if (key != null && !keys.save(persisted, key)) return say(getString(R.string.feed_key_not_saved))
             feedKey.text.clear()
-            if (!keys.has(site)) Alerts.feedTold(this, site, FeedCheck.Result.NO_KEY)
+            if (!keys.has(persisted)) Alerts.feedTold(this, persisted, FeedCheck.Result.NO_KEY)
         }
         error.visibility = View.GONE
-        return site
+        return persisted
     }
 
     // ── alerts ───────────────────────────────────────────────────────

@@ -89,6 +89,14 @@ object Downloads {
 
     /** [site] is the one the page belongs to; only its cookies and its login are used. */
     fun start(context: Context, site: Site, url: String, name: String, userAgent: String?, mimeType: String?) {
+        app = context.applicationContext
+        val current = Prefs(context).site(site.id)
+        if (!SiteStorage.sameRevision(current, site) || current?.externalBrowser == true ||
+            !DownloadRules.allowedHop(url, site.url, Prefs.listedOrigins)) {
+            return tell(context.getString(R.string.download_other_site, name), ok = false)
+        }
+        // Only after validating the exact live site and HTTP(S) authority may
+        // the app acquire its cookies or remembered login store.
         val logins = LoginStore(context)
         val from = Source(site, Profiles.cookies(site), logins, userAgent)
         run(context, name) { job -> fetch(job, url, from, mimeType) }
@@ -195,7 +203,7 @@ object Downloads {
             job.ensureActive()
             if (picture != null && (SharedLink.url(url) == null || !Address.sameOrigin(url, from.siteUrl) ||
                     BrowserOpening.googleSignIn(url))) throw Failure(R.string.download_other_site)
-            if (RequestRule.isBlocked(url, Address.origin(from.siteUrl), Prefs.listedOrigins)) throw Failure(R.string.download_other_site)
+            if (!allowedHop(url, from)) throw Failure(R.string.download_other_site)
             var conn = open(job, url, from, null)
             try {
                 var code = responseCode(job, conn)
@@ -246,6 +254,12 @@ object Downloads {
         throw Failure(R.string.download_failed)
     }
 
+    private fun allowedHop(url: String, from: Source): Boolean {
+        val current = Prefs(app).site(from.site.id)
+        return SiteStorage.sameRevision(current, from.site) && current?.externalBrowser != true &&
+            DownloadRules.allowedHop(url, from.siteUrl, Prefs.listedOrigins)
+    }
+
     /** responseCode connects lazily; never start another network hop after cancellation. */
     private fun responseCode(job: Job, conn: HttpURLConnection): Int {
         job.ensureActive()
@@ -256,6 +270,7 @@ object Downloads {
 
     private fun open(job: Job, url: String, from: Source, authorization: String?): HttpURLConnection {
         job.ensureActive()
+        if (!allowedHop(url, from)) throw Failure(R.string.download_other_site)
         val conn = URL(url).openConnection() as HttpURLConnection
         try {
             conn.instanceFollowRedirects = false
@@ -282,6 +297,7 @@ object Downloads {
 
     /** The answer to a pop-up login, only at the site's own address, and only when a page there would get it without a box. */
     private fun authorization(conn: HttpURLConnection, url: String, from: Source): String? {
+        if (!allowedHop(url, from) || !Address.sameOrigin(url, from.siteUrl)) return null
         val headers = conn.headerFields.filterKeys { it.equals("WWW-Authenticate", true) }.values.flatten()
         val challenge = HttpAuth.pick(HttpAuth.parse(headers)) ?: return null
         val at = Address.parse(url) ?: return null

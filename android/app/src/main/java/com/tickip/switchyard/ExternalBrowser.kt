@@ -10,6 +10,7 @@ import android.net.Uri
 internal object ExternalBrowser {
     fun launch(activity: Activity, url: String): Boolean {
         val checked = SharedLink.url(url) ?: return false
+        if (!Address.safeNetworkUrl(checked)) return false
         val scheme = Address.parse(checked)?.scheme ?: return false
         fun view(address: String) = Intent(Intent.ACTION_VIEW, Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE)
         // Local package resolution only; the reserved .invalid URL is never opened.
