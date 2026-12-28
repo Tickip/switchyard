@@ -320,11 +320,15 @@ only when you allow it for that site.
   duplicated, changed, expired or ambiguous observations are refused; form POST
   bodies and unobserved redirect targets are never guessed or reconstructed.
   In those cases, use the explicitly confirmed saved-site browser action.
-  Because callbacks lack a request ID, past main-frame URL fingerprints
-  remain in a bounded, non-persistent history for that WebView. The same
-  address cannot be repeated using old evidence; after a non-GET request or
-  history overflow, HTTP replay stops for that WebView. Verification is
-  conservative, and ordinary links may require a browser.
+  Because callbacks lack a request/frame ID, past observed main-frame and
+  resource URL fingerprints remain in a bounded, non-persistent history for
+  that WebView. A same-address subframe/resource request is ambiguous and
+  cannot authorize replay; a non-GET anywhere or history overflow disables
+  HTTP replay for that WebView. WebView does not expose every redirected,
+  cached or renderer-internal request, so this is conservative evidence,
+  not proof that all possible callback associations are visible. Unknown or
+  ambiguous links require a browser; explicit native picture saving uses
+  its own narrowly validated GET path.
 - **Downloads a site starts by itself** ask first, with the file's name, its size when
   known, and the address it comes from. A tap on the page is good for one download in
   the next 10 seconds; any other asks, and so does one from a site that isn't on screen,

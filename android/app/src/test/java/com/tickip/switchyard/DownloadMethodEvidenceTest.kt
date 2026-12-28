@@ -123,9 +123,51 @@ class DownloadMethodEvidenceTest {
         assertNull(evidence.claim(finalUrl))
     }
 
+    @Test fun subframeOrResourceCanNeverProveMainFrameAndPoisonsSameUrl() {
+        val before = DownloadMethodEvidence { 0L }
+        before.observe(url, "GET", mainFrame = false)
+        before.expect(url, "GET")
+        before.observe(url, "GET")
+        assertNull(before.claim(url))
+        val during = DownloadMethodEvidence { 0L }
+        during.expect(url, "GET")
+        during.observe(url, "GET", mainFrame = false)
+        during.observe(url, "GET")
+        assertNull(during.claim(url))
+        val after = DownloadMethodEvidence { 0L }
+        after.expect(url, "GET")
+        after.observe(url, "GET")
+        val proof = requireNotNull(after.claim(url))
+        after.observe(url, "GET", mainFrame = false)
+        assertFalse(after.current(proof))
+    }
+
+    @Test fun unrelatedResourceIsRememberedAndNonGetAnywhereDisablesReplay() {
+        val evidence = DownloadMethodEvidence { 0L }
+        evidence.expect(url, "GET")
+        evidence.observe(finalUrl, "GET", mainFrame = false)
+        evidence.observe(url, "GET")
+        assertTrue(evidence.take(requireNotNull(evidence.claim(url))))
+        evidence.expect(finalUrl, "GET")
+        evidence.observe(finalUrl, "GET")
+        assertNull(evidence.claim(finalUrl))
+        val posted = DownloadMethodEvidence { 0L }
+        posted.observe(finalUrl, "POST", mainFrame = false)
+        posted.expect(url, "GET")
+        posted.observe(url, "GET")
+        assertNull(posted.claim(url))
+        val redirected = DownloadMethodEvidence { 0L }
+        redirected.reject(url, "GET", mainFrame = false)
+        redirected.expect(url, "GET")
+        redirected.observe(url, "GET")
+        assertNull(redirected.claim(url))
+    }
+
     @Test fun boundedHistoryNeverEvictsAmbiguityToRegainPermission() {
         val evidence = DownloadMethodEvidence { 0L }
-        repeat(DownloadMethodEvidence.MAX_HISTORY + 1) { evidence.observe("https://example.com/old/$it", "GET") }
+        repeat(DownloadMethodEvidence.MAX_HISTORY + 1) {
+            evidence.observe("https://example.com/old/$it", "GET", mainFrame = false)
+        }
         evidence.invalidate()
         evidence.expire()
         evidence.expect(url, "GET")

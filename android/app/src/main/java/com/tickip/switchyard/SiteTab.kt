@@ -544,7 +544,12 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
             val uri = request.url
             val url = uri.toString()
             // Frames inside the page load what they like, but don't open apps.
-            if (!request.isForMainFrame) return Address.parse(url) == null && uri.scheme !in setOf("about", "data", "blob")
+            if (!request.isForMainFrame) {
+                // A subframe navigation is never proof for a top-level attachment.
+                // Retain its target even if WebView intercepts only the initial redirect.
+                downloadMethods.reject(url, request.method, mainFrame = false)
+                return Address.parse(url) == null && uri.scheme !in setOf("about", "data", "blob")
+            }
             downloadMethods.invalidate()
             if (request.isRedirect) downloadMethods.reject(url, request.method)
             contextEpoch.invalidate()
@@ -572,7 +577,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             val url = request.url.toString()
             blocked(request)?.let {
-                if (request.isForMainFrame) downloadMethods.reject(url, request.method)
+                downloadMethods.reject(url, request.method, mainFrame = request.isForMainFrame)
                 return it
             }
             // shouldOverrideUrlLoading isn't invoked for every navigation (e.g. POST).
@@ -582,10 +587,10 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
                 return Profiles.blockedResponse()
             }
             ports.onRequest(url, newPage = request.isForMainFrame)
-            if (request.isForMainFrame) {
-                if (request.isRedirect) downloadMethods.reject(url, request.method)
-                else downloadMethods.observe(url, request.method)
-            }
+            // DownloadListener has no frame/request ID. A subresource observation
+            // can poison same-URL evidence but can never establish a main-frame GET.
+            if (request.isRedirect) downloadMethods.reject(url, request.method, mainFrame = request.isForMainFrame)
+            else downloadMethods.observe(url, request.method, mainFrame = request.isForMainFrame)
             if (request.isForMainFrame) activity.runOnUiThread {
                 if (!closed) {
                     contextEpoch.invalidate()

@@ -11,8 +11,10 @@ class ObservedHttpGet internal constructor(val url: String)
  * lifetime history of exact URL fingerprints (not raw past addresses) so a
  * delayed request cannot borrow evidence from a later same-URL navigation.
  * Never evict ambiguity to regain authorization. A non-GET or overflow
- * disables HTTP replay for this WebView's lifetime. Main-frame observations
- * may arrive on a WebView worker thread, including without any expectation.
+ * disables HTTP replay for this WebView's lifetime. Actual request
+ * observations can arrive on a WebView worker thread without an expectation
+ * or from a subframe/resource. Only a main-frame observation can prove GET;
+ * an observed subresource URL remains ambiguous for later download callbacks.
  */
 internal class DownloadMethodEvidence(private val now: () -> Long) {
     private data class Seen(var observed: Boolean, var poisoned: Boolean)
@@ -80,7 +82,7 @@ internal class DownloadMethodEvidence(private val now: () -> Long) {
     }
 
     @Synchronized
-    fun observe(url: String, method: String) {
+    fun observe(url: String, method: String, mainFrame: Boolean = true) {
         if (disabled) return
         // Even an unmatched POST may later redirect to an otherwise new URL.
         // Without a request ID, never permit replay in this renderer afterward.
@@ -90,10 +92,22 @@ internal class DownloadMethodEvidence(private val now: () -> Long) {
         }
         val key = fingerprint(url)
         if (key == null) {
-            invalidate()
+            if (mainFrame) invalidate()
             return
         }
         val seen = history[key]
+        // A subframe, image/XHR or other resource is never a repeatable
+        // main-frame GET. Even a prior unrelated resource can later conflict
+        // by exact URL, so remember it without evicting previous history.
+        if (!mainFrame) {
+            if (seen == null) add(key, Seen(observed = true, poisoned = true))
+            else {
+                seen.observed = true
+                seen.poisoned = true
+            }
+            if (attempt?.fingerprint == key) invalidate()
+            return
+        }
         if (seen == null) {
             add(key, Seen(observed = true, poisoned = true))
             invalidate()
@@ -110,14 +124,15 @@ internal class DownloadMethodEvidence(private val now: () -> Long) {
 
     /** A blocked/redirected request is not a repeatable initial GET. Remember its ambiguity. */
     @Synchronized
-    fun reject(url: String, method: String) {
-        invalidate()
+    fun reject(url: String, method: String, mainFrame: Boolean = true) {
+        if (mainFrame) invalidate()
         if (disabled) return
         if (method != "GET") {
             stop()
             return
         }
         val key = fingerprint(url) ?: return
+        if (attempt?.fingerprint == key) invalidate()
         val seen = history[key]
         if (seen == null) add(key, Seen(observed = true, poisoned = true))
         else {
@@ -175,6 +190,6 @@ internal class DownloadMethodEvidence(private val now: () -> Long) {
 
     companion object {
         const val TTL_MS = 60_000L
-        const val MAX_HISTORY = 128
+        const val MAX_HISTORY = 2048
     }
 }
