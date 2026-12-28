@@ -6,10 +6,16 @@ import android.net.Uri
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.Base64
+import android.view.View
+import android.webkit.WebView
+import android.widget.FrameLayout
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -21,6 +27,9 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 /**
@@ -71,6 +80,78 @@ class SiteFlowsTest {
             SystemClock.sleep(100)
         }
         assertTrue(message, check())
+    }
+
+    /**
+     * The accessibility tree may briefly describe the old document during a
+     * reload or approved share. Require the exact visible fixture WebView, a
+     * completed DOM and the real native link node before performing the tap.
+     * JavaScript only observes our local fixture; it never clicks or navigates.
+     */
+    private fun clickLoginFixture(phase: String, expectedHome: String) {
+        val deadline = SystemClock.elapsedRealtime() + timeout
+        var homeWebView = false
+        var domReady = false
+        var textNode = false
+        var descriptionNode = false
+        var loginDialog = false
+        var notice = false
+        while (SystemClock.elapsedRealtime() < deadline) {
+            val completed = CountDownLatch(1)
+            val ready = AtomicBoolean(false)
+            homeWebView = false
+            instrumentation.runOnMainSync {
+                val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                    .filterIsInstance<MainActivity>().singleOrNull()
+                val pages = activity?.findViewById<FrameLayout>(R.id.pages)
+                val web = pages?.let { frame ->
+                    (0 until frame.childCount).mapNotNull { frame.getChildAt(it) as? WebView }
+                        .singleOrNull { it.visibility == View.VISIBLE }
+                }
+                homeWebView = web?.url == expectedHome
+                if (!homeWebView || web == null) {
+                    completed.countDown()
+                } else {
+                    web.evaluateJavascript("""
+                        (function () {
+                          const link = document.querySelector('a[href="/auth"]');
+                          if (document.readyState !== 'complete' || location.pathname !== '/' || !link ||
+                              link.textContent.trim() !== 'Open login fixture') return false;
+                          const rect = link.getBoundingClientRect();
+                          return rect.width > 0 && rect.height > 0;
+                        })()
+                    """.trimIndent()) {
+                        ready.set(it == "true")
+                        completed.countDown()
+                    }
+                }
+            }
+            val remaining = deadline - SystemClock.elapsedRealtime()
+            domReady = remaining > 0 && completed.await(minOf(remaining, 1_000), TimeUnit.MILLISECONDS) && ready.get()
+            val byText = device.findObject(By.text("Open login fixture"))
+            textNode = byText != null
+            val byDescription = if (byText == null) device.findObject(By.desc("Open login fixture")) else null
+            descriptionNode = byDescription != null
+            loginDialog = device.hasObject(By.res(pkg, "user"))
+            notice = device.hasObject(By.res(pkg, "notice"))
+            val link = byText ?: byDescription
+            if (homeWebView && domReady && !loginDialog && !notice && link != null) {
+                try {
+                    if (link.isEnabled) {
+                        link.click()
+                        return
+                    }
+                } catch (_: StaleObjectException) {
+                    // The accessibility node was replaced between observation
+                    // and action. Reobserve within the same original deadline.
+                }
+            }
+            SystemClock.sleep(100)
+        }
+        // Fixed fixture-only labels and booleans: never dump a page, URL,
+        // cookie, auth header, DOM text or password into hosted build logs.
+        error("Login link not ready at $phase: homeWebView=$homeWebView domReady=$domReady " +
+            "nativeText=$textNode nativeDescription=$descriptionNode loginDialog=$loginDialog notice=$notice")
     }
 
     @Test
@@ -134,7 +215,7 @@ class SiteFlowsTest {
 
                     // A same-site share must leave the pending HTTP login behind, not let its
                     // old dialog survive and accept credentials for the wrong page.
-                    text("Open login fixture").click()
+                    clickLoginFixture("after site reload, before pending-login share", a.url)
                     res("user")
                     confirmShare(a.url + "shared") {
                         assertFalse("Shared page loaded before confirmation", a.requests.any { it.path == "/shared" })
@@ -153,7 +234,7 @@ class SiteFlowsTest {
                     text("Home A")
                     assertTrue("Confirmed shared page was not requested", a.requests.any { it.path == "/shared" })
 
-                    text("Open login fixture").click()
+                    clickLoginFixture("after confirmed share back home, before credential entry", a.url)
                     res("user").text = "fixture"
                     res("password").text = "secret"
                     find(By.res("android", "button1")).click()
