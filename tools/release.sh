@@ -4,7 +4,8 @@
 # android-latest compatibility release on GitHub.
 #
 #   tools/release.sh            build, verify, publish
-#   tools/release.sh --dry-run  build and verify only; needs no token and contacts nobody
+#   tools/release.sh --dry-run  offline metadata preflight; no build, secrets or signing
+#   tools/release.sh --verify-signed  build and verify locally with established key; no GitHub
 #
 # Secrets are read from ~/.config/switchyard-app/ (never from the repo):
 #   keystore-b64.txt       the PKCS12 keystore, base64
@@ -18,18 +19,46 @@ APK_NAME="switchyard-android.apk"
 CERT_SHA256="ac0135ec1d7dbd7efe2ddc814335e7c341022e018b97f010cad79904da5dbaed"
 CONFIG_DIR="${SWITCHYARD_CONFIG_DIR:-$HOME/.config/switchyard-app}"
 
-DRY_RUN=0
+MODE=publish
 case "${1:-}" in
   "") ;;
-  --dry-run) DRY_RUN=1 ;;
+  --dry-run) MODE=plan ;;
+  --verify-signed) MODE=verify ;;
   -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
-  *) echo "release.sh: unknown argument: $1 (use --dry-run)" >&2; exit 2 ;;
+  *) echo "release.sh: unknown argument: $1 (use --dry-run or --verify-signed)" >&2; exit 2 ;;
 esac
 
 die() { echo "release.sh: $*" >&2; exit 1; }
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
+
+# ── git state ────────────────────────────────────────────────────────
+[ -z "$(git status --porcelain)" ] || die "the git tree has uncommitted changes; commit or stash them first"
+BRANCH="$(git symbolic-ref --quiet --short HEAD)" || die "HEAD is detached; check out a branch"
+HEAD_SHA="$(git rev-parse HEAD)"
+# ── version.json ─────────────────────────────────────────────────────
+GRADLE_FILE="android/app/build.gradle.kts"
+VERSION_CODE="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' "$GRADLE_FILE" | head -n1)"
+VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$GRADLE_FILE" | head -n1)"
+[ -n "$VERSION_CODE" ] && [ -n "$VERSION_NAME" ] || die "cannot read versionCode/versionName from $GRADLE_FILE"
+# Dry-run exits before secret reads, build, signing, lock creation or remote access.
+python3 tools/release_history.py plan . "$VERSION_CODE" "$VERSION_NAME" "$HEAD_SHA" CHANGELOG.md
+[ "$MODE" != plan ] || exit 0
+
+# Serialize signed builds/publication across worktrees of this clone.
+# All hosts still require a single authorized publisher; this is a local lock.
+command -v flock >/dev/null || die "flock required to serialize publication"
+GIT_COMMON="$(git rev-parse --path-format=absolute --git-common-dir)"
+exec 9>"$GIT_COMMON/switchyard-release.lock"
+flock -n 9 || die "another release process owns this clone's lock"
+[ "$(git rev-parse HEAD)" = "$HEAD_SHA" ] && [ -z "$(git status --porcelain)" ] || die "source tree changed during preflight"
+
+if [ "$MODE" = publish ]; then
+  REMOTE_SHA="$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)" || die "cannot reach the git remote"
+  [ -n "$REMOTE_SHA" ] || die "branch $BRANCH is not on the remote; push it first"
+  [ "$REMOTE_SHA" = "$HEAD_SHA" ] || die "HEAD ($HEAD_SHA) is not what the remote has for $BRANCH ($REMOTE_SHA); push or pull first"
+fi
 
 # ── secrets ──────────────────────────────────────────────────────────
 read_secret() {  # file, mode: "all" strips every whitespace, "ends" only leading/trailing
@@ -48,17 +77,7 @@ read_secret() {  # file, mode: "all" strips every whitespace, "ends" only leadin
 KEY_B64="$(read_secret keystore-b64.txt all)"
 KEY_PASSWORD="$(read_secret keystore-password.txt ends)"
 GH_TOKEN=""
-[ "$DRY_RUN" = 1 ] || GH_TOKEN="$(read_secret github-token.txt all)"
-
-# ── git state ────────────────────────────────────────────────────────
-[ -z "$(git status --porcelain)" ] || die "the git tree has uncommitted changes; commit or stash them first"
-BRANCH="$(git symbolic-ref --quiet --short HEAD)" || die "HEAD is detached; check out a branch"
-HEAD_SHA="$(git rev-parse HEAD)"
-if [ "$DRY_RUN" = 0 ]; then
-  REMOTE_SHA="$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)" || die "cannot reach the git remote"
-  [ -n "$REMOTE_SHA" ] || die "branch $BRANCH is not on the remote; push it first"
-  [ "$REMOTE_SHA" = "$HEAD_SHA" ] || die "HEAD ($HEAD_SHA) is not what the remote has for $BRANCH ($REMOTE_SHA); push or pull first"
-fi
+[ "$MODE" != publish ] || GH_TOKEN="$(read_secret github-token.txt all)"
 
 # ── temp dir with the key, removed on exit ───────────────────────────
 WORK="$(mktemp -d)"
@@ -74,7 +93,7 @@ unset KEY_B64
 export JAVA_HOME ANDROID_HOME
 export PATH="$JAVA_HOME/bin:$PATH"   # apksigner runs java from PATH
 GRADLE_FLAGS=()
-if [ "$DRY_RUN" = 1 ]; then
+if [ "$MODE" = verify ]; then
   # The wrapper itself needs a cached distribution, before Gradle can honor --offline.
   WRAPPER_URL="$(sed -n 's/^distributionUrl=//p' android/gradle/wrapper/gradle-wrapper.properties)"
   WRAPPER_URL="${WRAPPER_URL//\\:/:}"
@@ -92,7 +111,7 @@ while n:
     key = digits[r] + key
 folder = pathlib.Path(home) / "wrapper" / "dists" / filename[:-4] / key
 if not (folder / (filename + ".ok")).is_file() or not list(folder.glob("gradle-*/bin/gradle")):
-    raise SystemExit("Dry run needs the Gradle wrapper distribution already cached; no download attempted")
+    raise SystemExit("Signed verification needs the Gradle wrapper distribution already cached; no download attempted")
 CACHE_CHECK
   GRADLE_FLAGS+=(--offline)
 fi
@@ -115,16 +134,11 @@ GOT="$(printf '%s\n' "$CERTS" | sed -n 's/.*certificate SHA-256 digest: //p' | h
 [ "$GOT" = "$CERT_SHA256" ] || die "APK is signed with the wrong key (SHA-256 ${GOT:-none}, want $CERT_SHA256)"
 echo "Signature OK (SHA-256 $GOT)."
 
-# ── version.json ─────────────────────────────────────────────────────
-GRADLE_FILE="android/app/build.gradle.kts"
-VERSION_CODE="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' "$GRADLE_FILE" | head -n1)"
-VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$GRADLE_FILE" | head -n1)"
-[ -n "$VERSION_CODE" ] && [ -n "$VERSION_NAME" ] || die "cannot read versionCode/versionName from $GRADLE_FILE"
 python3 tools/release_history.py prepare "$WORK" "$VERSION_CODE" "$VERSION_NAME" "$HEAD_SHA" CHANGELOG.md
 echo "version.json: $(cat "$WORK/version.json")"
 
-if [ "$DRY_RUN" = 1 ]; then
-  echo "Dry run: built and verified $VERSION_NAME ($VERSION_CODE); nothing published."
+if [ "$MODE" = verify ]; then
+  echo "Signed verification: built and verified $VERSION_NAME ($VERSION_CODE); nothing published."
   echo "APK: $ROOT/$APK_BUILT"
   exit 0
 fi

@@ -560,8 +560,9 @@ Unreleased in [CHANGELOG.md](CHANGELOG.md) into a dated section such as
 
 ```
 export JAVA_HOME=$HOME/jdk-17 ANDROID_HOME=$HOME/android-sdk
-tools/release.sh --dry-run   # build and check the signature only
-tools/release.sh             # build, check, publish
+tools/release.sh --dry-run         # offline metadata preflight; no key or build
+tools/release.sh --verify-signed   # explicit local signed verification, no GitHub
+tools/release.sh                   # explicitly authorized publication
 ```
 
 It reads `keystore-b64.txt`, `keystore-password.txt` and `github-token.txt`
