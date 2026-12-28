@@ -607,6 +607,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
             forgetTab(current.id)
             dropped.remove(current.id)
             settle()
+            trimForMemory()
             render()
             return
         }

@@ -199,7 +199,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     /** Pending native/website work must not be silently cancelled by a cache eviction. */
     fun hasPendingInteraction(): Boolean =
         popupLogins.next() != null || downloads.next() != null || popup != null ||
-            cancelPageExport != null || downloadMethods.hasPending()
+            cancelPageExport != null || freshNavigation.pending || downloadMethods.hasPending()
     private var exportEpoch = 0L
     private var exportTapAt: Long? = null
 
