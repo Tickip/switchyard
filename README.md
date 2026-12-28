@@ -34,6 +34,13 @@ no signing key, password or token is stored in it or its history.
   current page, or choose Print to use Android’s print screen or save a PDF.
   Printing uses the currently loaded page; print buttons inside websites are
   not supported by Android WebView itself.
+- **Full-screen video.** Use a supported web player's full-screen button on
+  the current site's page. App controls and system bars hide; use Back or the
+  player's exit button to return. The phone can rotate without rebuilding the
+  WebView (orientation changes resize the existing player, rather than forcing
+  an orientation). Leaving the app or switching sites exits fullscreen. Hidden
+  sites cannot request it, and it needs recent touch or keyboard input on the
+  page. This does not grant camera, microphone or other web permissions.
 - **Every site on its own.** Each site has its own cookies, logins and stored
   data, also when several run on one machine under different ports.
 - **Links** within a site stay there. A link to another site in your list

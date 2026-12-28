@@ -44,6 +44,7 @@
     <string name="home_not_supported">Your home screen doesn\'t accept icons from apps</string>
 
     <!-- Page tools, using the current loaded document only. -->
+    <string name="fullscreen_back_hint">Full screen. Press Back to exit.</string>
     <string name="page_tools">Page tools</string>
     <string name="page_address_other">Not on this site’s usual address</string>
     <string name="page_address_privacy">An address can contain private information. Review it before copying, sharing or opening it outside Switchyard.</string>

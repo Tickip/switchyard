@@ -15,6 +15,7 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.FrameLayout
@@ -46,6 +47,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     private lateinit var links: LinkPrompter
     private lateinit var picker: SitePicker
     private lateinit var pageTools: PageTools
+    private lateinit var fullscreen: FullscreenView
     private var updates: ChannelUpdates? = null
     private lateinit var downloadBar: Bar
 
@@ -103,6 +105,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         links = LinkPrompter(this)
         picker = SitePicker(this, prefs, this)
         pageTools = PageTools(this, current = { shown }, openOutside = ::openOutside)
+        fullscreen = FullscreenView(this, findViewById(R.id.main_content), findViewById(R.id.fullscreen_surface))
         updates = ChannelUpdates(this, prefs)
         downloadBar = Bar(findViewById(R.id.download_bar))
         stage = findViewById(R.id.stage)
@@ -136,6 +139,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         positionDialog?.dismiss()
+        fullscreen.hide()
         pageTools.dismiss()
         takeIntent(intent)
     }
@@ -192,6 +196,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     override fun onPause() {
         onScreen = false
+        fullscreen.hide()
         pageTools.dismissMenu()
         settle()
         tabs.values.forEach { it.flush() }
@@ -207,6 +212,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     private class Rebuilt(val pages: SavedPages<Bundle>, val background: List<String>)
 
     override fun onDestroy() {
+        fullscreen.hide()
         updates?.onDestroy()
         if (Downloads.listener === this) Downloads.listener = null
         if (Background.listener === settler) {
@@ -238,6 +244,10 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     @Deprecated("Activity back handling; targetSdk 34 still delivers it")
     override fun onBackPressed() {
+        if (fullscreen.hide()) {
+            fullscreenEnded()
+            return
+        }
         if (pageTools.closeFind()) return
         // At the first page: put the app in the background instead of closing it.
         if (shown?.goBack() != true) moveTaskToBack(true)
@@ -321,6 +331,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         val tab = tabFor(site)
         val before = shown
         if (before !== tab || url != null || fresh || empty) {
+            fullscreen.hide()
             pageTools.dismiss()
             // The visible login belongs to the page being left. On same-tab navigation
             // load() clears that page's queued requests, so dismiss its dialog first.
@@ -361,6 +372,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         dropped.remove(id)
         recent.remove(id)
         val tab = tabs.remove(id) ?: return
+        fullscreen.hide(tab)
         if (shown === tab) {
             pageTools.dismiss()
             shown = null
@@ -375,6 +387,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     private fun render() {
         val tab = shown
         val problem = tab?.problem
+        if (tab != null && fullscreen.documentChanged(tab)) fullscreen.hide(tab)
         pageTools.update()
         progress.visibility = if (tab != null && tab.loading >= 0 && problem == null) View.VISIBLE else View.GONE
         progress.progress = tab?.loading ?: 0
@@ -514,6 +527,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     override fun onTabGone(tab: SiteTab, crashed: Boolean) {
         val site = tab.site
         val wasShown = shown === tab
+        fullscreen.hide(tab, notifyBrowser = false)
         if (wasShown) pageTools.dismissDeadPage()
         forgetTab(site.id)
         if (!wasShown) return
@@ -526,7 +540,37 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         } // else onResume opens it.
     }
 
-    override fun canAsk(tab: SiteTab) = onScreen && shown === tab && !links.isUp && !prompter.isUp && !picker.isUp && !pageTools.isMenuUp && positionDialog?.isShowing != true && appNotice?.isShowing != true
+    override fun showFullscreen(tab: SiteTab, view: View, callback: WebChromeClient.CustomViewCallback) {
+        // Check again at the actual Activity boundary, not just at the WebView callback.
+        // Background sites or requests arriving behind an app dialog never take over the screen.
+        if (!canAsk(tab) || !hasWindowFocus() || isFinishing || isDestroyed ||
+            tab.problem != null || tab.web.visibility != View.VISIBLE) {
+            callback.onCustomViewHidden()
+            return
+        }
+        pageTools.dismiss()
+        if (fullscreen.show(tab, view, callback)) {
+            Toast.makeText(this, R.string.fullscreen_back_hint, Toast.LENGTH_SHORT).show()
+        } else callback.onCustomViewHidden()
+    }
+
+    override fun hideFullscreen(tab: SiteTab) {
+        if (fullscreen.hide(tab, notifyBrowser = false)) fullscreenEnded()
+    }
+
+    private fun fullscreenEnded() {
+        // Return focus before resuming waiting prompts. A posted action re-checks the actual
+        // foreground site so a tab switch or app pause cannot revive an old prompt.
+        shown?.takeIf { it.problem == null }?.web?.requestFocus()
+        window.decorView.post {
+            if (onScreen && hasWindowFocus() && !fullscreen.isShowing) {
+                shown?.let { tab -> askLogin(tab); askDownload(tab) }
+            }
+        }
+    }
+
+    override fun canAsk(tab: SiteTab) = onScreen && shown === tab && !fullscreen.isShowing &&
+        !links.isUp && !prompter.isUp && !picker.isUp && !pageTools.isMenuUp && positionDialog?.isShowing != true && appNotice?.isShowing != true
 
     override fun askToOpen(tab: SiteTab, siteId: String?, uri: Uri) {
         val url = uri.toString()
@@ -604,7 +648,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     }
 
     override fun askLogin(tab: SiteTab) {
-        if (shown === tab && !links.isUp && !pageTools.isMenuUp && positionDialog?.isShowing != true) prompter.showNext(tab)
+        if (shown === tab && !fullscreen.isShowing && !links.isUp && !pageTools.isMenuUp && positionDialog?.isShowing != true) prompter.showNext(tab)
     }
 
     override fun askDownload(tab: SiteTab) {
@@ -678,7 +722,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     override fun startPage(site: Site) = open(site, site.url)
 
-    override fun reloadPage() { pageTools.dismiss(); shown?.reload() }
+    override fun reloadPage() { fullscreen.hide(); pageTools.dismiss(); shown?.reload() }
 
     override fun edit(site: Site?) =
         startActivity(Intent(this, EditSiteActivity::class.java).putExtra(HomeScreen.EXTRA_SITE_ID, site?.id))

@@ -60,6 +60,8 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         /** Loading, or the problem, changed. */
         fun onTabChanged(tab: SiteTab)
         fun onTabGone(tab: SiteTab, crashed: Boolean)
+        fun showFullscreen(tab: SiteTab, view: View, callback: WebChromeClient.CustomViewCallback)
+        fun hideFullscreen(tab: SiteTab)
         /** Whether a box may come up for this site: it is on screen and there is none yet. */
         fun canAsk(tab: SiteTab): Boolean
         /** Asks before opening [uri] at the site with [siteId], or in the browser when null. */
@@ -118,6 +120,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     private val ports = PortsSeen()
     private val guard = LoginGuard()
     private val gate = LinkGate()
+    private val fullscreenActivation = FullscreenActivation()
     private val notes = PageNotes(activity, web, site, touches = { touches }) {
         host.canAsk(this).also { if (it) host.askNotes(this) }
     }
@@ -207,6 +210,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
 
     /** [shown]: it is the one on screen. [runs]: it goes on whether or not it is; see [RunRule]. */
     fun run(shown: Boolean, runs: Boolean) {
+        if (!shown) fullscreenActivation.clear()
         web.setRuns(runs)
         notes.setAway(!shown)
     }
@@ -214,6 +218,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     fun close() {
         flush()
         closed = true
+        fullscreenActivation.clear()
         popupLogins.clear().forEach { it.cancel() }
         downloads.clear()
         popup?.destroy()
@@ -225,6 +230,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     private fun held(url: String): Boolean = site.needsHttpYes.also { if (it) fail(Problem.NotSecure(url)) }
 
     private fun startAfresh(loads: Boolean = false, byPage: Boolean = false) {
+        fullscreenActivation.clear()
         if (loads) {
             pageToolsGeneration++
             pageFinished = false
@@ -244,6 +250,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     }
 
     private fun fail(what: Problem) {
+        fullscreenActivation.clear()
         failedUrl = what.url
         problem = what
         loading = -1
@@ -335,6 +342,9 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
             if (event.action == KeyEvent.ACTION_DOWN) {
                 gate.onTouch()
                 if (event.keyCode in enterKeys) downloads.onTap(SystemClock.elapsedRealtime())
+                if (event.repeatCount == 0 && (event.keyCode in enterKeys || event.keyCode == KeyEvent.KEYCODE_SPACE)) {
+                    if (host.isShown(this)) fullscreenActivation.onInput(SystemClock.elapsedRealtime())
+                }
             }
             false
         }
@@ -348,12 +358,17 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.x; downY = event.y
                     isTap = true
+                    if (host.isShown(this)) fullscreenActivation.onInput(SystemClock.elapsedRealtime())
                     askWhetherScrolled(event.x, event.y)
                 }
-                MotionEvent.ACTION_MOVE -> if (hypot(event.x - downX, event.y - downY) > slop) isTap = false
+                MotionEvent.ACTION_MOVE -> if (hypot(event.x - downX, event.y - downY) > slop) {
+                    isTap = false
+                    fullscreenActivation.clear()
+                }
                 MotionEvent.ACTION_UP -> if (isTap) downloads.onTap(SystemClock.elapsedRealtime())
-                // Two fingers zoom; they never refresh.
-                MotionEvent.ACTION_POINTER_DOWN -> { touches++; pageScrolled = true; isTap = false }
+                MotionEvent.ACTION_CANCEL -> fullscreenActivation.clear()
+                // Two fingers zoom; they never refresh or grant a fullscreen takeover.
+                MotionEvent.ACTION_POINTER_DOWN -> { touches++; pageScrolled = true; isTap = false; fullscreenActivation.clear() }
             }
             false
         }
@@ -397,6 +412,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         }
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+            fullscreenActivation.clear()
             popupLogins.newPage()
             pageToolsGeneration++
             pageFinished = false
@@ -499,6 +515,19 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
 
         override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean =
             host.isShown(this@SiteTab) && host.chooseFiles(callback, params.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
+
+        override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+            val eligible = !closed && host.isShown(this@SiteTab) && problem == null
+            if (fullscreenActivation.consume(SystemClock.elapsedRealtime(), eligible)) {
+                host.showFullscreen(this@SiteTab, view, callback)
+            } else callback.onCustomViewHidden()
+        }
+
+        @Deprecated("Legacy WebView overload; never force a page-requested orientation")
+        override fun onShowCustomView(view: View, requestedOrientation: Int, callback: CustomViewCallback) =
+            onShowCustomView(view, callback)
+
+        override fun onHideCustomView() = host.hideFullscreen(this@SiteTab)
 
         override fun onPermissionRequest(request: PermissionRequest) = request.deny()
 

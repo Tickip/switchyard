@@ -1,100 +1,115 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="vertical">
+    android:layout_height="match_parent">
 
-    <!-- Native page controls occupy their own space; they never cover the draggable site switcher. -->
     <LinearLayout
-        android:id="@+id/page_toolbar"
+        android:id="@+id/main_content"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="@color/surface"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="12dp"
-        android:paddingEnd="4dp"
-        android:visibility="gone">
+        android:layout_height="match_parent"
+        android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/page_site_name"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="2"
-            android:textColor="@color/text" />
-
-        <Button
-            android:id="@+id/page_menu"
-            style="?android:attr/borderlessButtonStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minHeight="48dp"
-            android:text="@string/page_tools" />
-    </LinearLayout>
-
-    <include
-        android:id="@+id/find_panel"
-        layout="@layout/find_panel"
-        android:visibility="gone" />
-
-    <!-- Everything but the bars, so the round button never ends up under one. -->
-    <FrameLayout
-        android:id="@+id/stage"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1">
-
-        <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
-            android:id="@+id/swipe"
+        <!-- Native page controls occupy their own space; they never cover the draggable site switcher. -->
+        <LinearLayout
+            android:id="@+id/page_toolbar"
             android:layout_width="match_parent"
-            android:layout_height="match_parent">
+            android:layout_height="wrap_content"
+            android:background="@color/surface"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="12dp"
+            android:paddingEnd="4dp"
+            android:visibility="gone">
 
-            <!-- One WebView per loaded site; only the current one is visible. -->
-            <FrameLayout
-                android:id="@+id/pages"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent" />
-        </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+            <TextView
+                android:id="@+id/page_site_name"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:textColor="@color/text" />
 
-        <ProgressBar
-            android:id="@+id/progress"
-            style="@android:style/Widget.Material.ProgressBar.Horizontal"
-            android:layout_width="match_parent"
-            android:layout_height="3dp"
-            android:indeterminate="false"
-            android:max="100"
-            android:contentDescription="@string/page_loading"
-            android:importantForAccessibility="yes"
-            android:progressTint="@color/accent"
-            android:visibility="gone" />
+            <Button
+                android:id="@+id/page_menu"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="@string/page_tools" />
+        </LinearLayout>
 
         <include
-            android:id="@+id/notice"
-            layout="@layout/notice"
+            android:id="@+id/find_panel"
+            layout="@layout/find_panel"
             android:visibility="gone" />
 
-        <ImageButton
-            android:id="@+id/switch_button"
-            android:layout_width="@dimen/switch_button"
-            android:layout_height="@dimen/switch_button"
-            android:layout_gravity="top|start"
-            android:alpha="0.85"
-            android:background="@drawable/switch_button_bg"
-            android:contentDescription="@string/switch_site"
-            android:focusable="true"
-            android:importantForAccessibility="yes"
-            android:elevation="4dp"
-            android:padding="12dp"
-            android:scaleType="fitCenter"
-            android:src="@drawable/ic_switch" />
-    </FrameLayout>
+        <!-- Everything but the bars, so the round button never ends up under one. -->
+        <FrameLayout
+            android:id="@+id/stage"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
 
-    <include
-        android:id="@+id/download_bar"
-        layout="@layout/bar"
+            <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+                android:id="@+id/swipe"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent">
+
+                <!-- One WebView per loaded site; only the current one is visible. -->
+                <FrameLayout
+                    android:id="@+id/pages"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent" />
+            </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+
+            <ProgressBar
+                android:id="@+id/progress"
+                style="@android:style/Widget.Material.ProgressBar.Horizontal"
+                android:layout_width="match_parent"
+                android:layout_height="3dp"
+                android:indeterminate="false"
+                android:max="100"
+                android:contentDescription="@string/page_loading"
+                android:importantForAccessibility="yes"
+                android:progressTint="@color/accent"
+                android:visibility="gone" />
+
+            <include
+                android:id="@+id/notice"
+                layout="@layout/notice"
+                android:visibility="gone" />
+
+            <ImageButton
+                android:id="@+id/switch_button"
+                android:layout_width="@dimen/switch_button"
+                android:layout_height="@dimen/switch_button"
+                android:layout_gravity="top|start"
+                android:alpha="0.85"
+                android:background="@drawable/switch_button_bg"
+                android:contentDescription="@string/switch_site"
+                android:focusable="true"
+                android:importantForAccessibility="yes"
+                android:elevation="4dp"
+                android:padding="12dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_switch" />
+        </FrameLayout>
+
+        <include
+            android:id="@+id/download_bar"
+            layout="@layout/bar"
+            android:visibility="gone" />
+
+        <include layout="@layout/channel_banner" />
+    </LinearLayout>
+
+    <!-- The active WebView's custom view alone fills the window while in fullscreen. -->
+    <FrameLayout
+        android:id="@+id/fullscreen_surface"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@android:color/black"
+        android:focusableInTouchMode="true"
         android:visibility="gone" />
-
-    <include layout="@layout/channel_banner" />
-</LinearLayout>
+</FrameLayout>
