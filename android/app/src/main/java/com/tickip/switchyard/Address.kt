@@ -1,6 +1,5 @@
 package com.tickip.switchyard
 
-import java.net.IDN
 
 /**
  * Reading and tidying web addresses. Plain functions, tested on the JVM.
@@ -34,19 +33,21 @@ object Address {
 
     // Browsers read "\" as "/", so it ends the host part too.
     private val shape = Regex("""^(https?)://([^/?#\\]*)([^?#]*)(?:\?([^#]*))?(?:#(.*))?$""", RegexOption.IGNORE_CASE)
-    private val nameOrNumber = Regex("""[a-z0-9_-]+(\.[a-z0-9_-]+)*\.?""")
     private val ipv6 = Regex("""\[[0-9a-f:.]+]""")
 
     private fun defaultPort(scheme: String) = if (scheme == "https") 443 else 80
 
     /** Null when [url] is not a well-formed http or https address. */
-    fun parse(url: String?): Parts? {
+    fun parse(url: String?): Parts? = parseWritten(url)?.let { it.copy(host = it.host.lowercase()) }
+
+    // Keep the spelling until IDNA; legacy origin keys intentionally retain their old spelling.
+    private fun parseWritten(url: String?): Parts? {
         val m = shape.find(url ?: return null) ?: return null
         val scheme = m.groupValues[1].lowercase()
         val authority = m.groupValues[2]
         val hostPort = authority.substringAfterLast('@')
         val hostEnd = if (hostPort.startsWith("[")) hostPort.indexOf(']') + 1 else hostPort.indexOf(':').let { if (it < 0) hostPort.length else it }
-        val host = hostPort.substring(0, hostEnd).lowercase()
+        val host = hostPort.substring(0, hostEnd)
         if (host.isEmpty()) return null
         val rest = hostPort.substring(hostEnd)
         val port = when {
@@ -75,28 +76,73 @@ object Address {
      * "example.com" becomes "https://example.com/". Null when it cannot be one. A name and password
      * inside the address are refused, so they can never end up in an exported list.
      */
-    fun normalize(input: String): String? {
-        var s = input.trim()
-        if (s.isEmpty() || s.any { it.isWhitespace() || it.isISOControl() || it == '\\' }) return null
-        // Most home devices offer nothing but http; on the internet it has to be asked for.
-        if (!s.contains("://")) s = (if (PrivateHost.isIn("http://$s")) "http://" else "https://") + s
-        val p = parse(s) ?: return null
-        if (p.hasUser) return null
-        val host = when {
-            p.host.startsWith("[") -> p.host.takeIf { ipv6.matches(it) }
-            else -> try { IDN.toASCII(p.host).lowercase() } catch (_: Exception) { null }?.takeIf { nameOrNumber.matches(it) }
-        } ?: return null
-        return p.copy(host = host).base + p.path +
-            (p.query?.let { "?$it" } ?: "") + (p.fragment?.let { "#$it" } ?: "")
+    fun normalize(input: String): String? = normalize(input, stored = false)
+
+    /** Preserve the old on-disk identities, including aliases and invalid old literals, for review. */
+    internal fun normalizeStored(input: String): String? = normalize(input, stored = true)
+
+    private fun strictHost(host: String, guardAliases: Boolean = false): String? {
+        if (host.startsWith("[")) return NumericHost.ipv6Canonical(host)
+        val ascii = DomainName.ascii(host) ?: return null
+        if (!NumericHost.endsInNumber(ascii)) return ascii
+        val canonical = NumericHost.ipv4Canonical(ascii) ?: return null
+        return canonical.takeIf { guardAliases || it == ascii }
     }
 
+    /**
+     * Strict network addresses must already have a browser-canonical authority.
+     * Keep [origin] as the historical profile/credential key: don't silently
+     * rekey saved entries when this check fails. Canonicalization only on new input.
+     */
+    fun safeNetworkUrl(url: String?): Boolean {
+        if (url == null || url.any { it.isWhitespace() || it.isISOControl() || it == '\\' }) return false
+        val p = parseWritten(url) ?: return false
+        return !p.hasUser && strictHost(p.host) == p.host.lowercase()
+    }
+
+    /** Also protect the actual endpoint of a quarantined numeric/IPv6 alias. */
+    internal fun protectedOrigins(url: String): Set<String> {
+        val p = parse(url) ?: return emptySet()
+        val canonical = strictHost(p.host, guardAliases = true)?.let { p.copy(host = it).origin }
+        return listOfNotNull(p.origin, canonical).toSet()
+    }
+
+    private fun normalize(input: String, stored: Boolean): String? {
+        val s = input.trim()
+        if (s.isEmpty() || s.any { it.isWhitespace() || it.isISOControl() || it == '\\' }) return null
+        if (stored) {
+            // Exact pre-upgrade normalization used when the file was written.
+            val legacy = if (s.contains("://")) s else (if (PrivateHost.isIn("http://$s")) "http://" else "https://") + s
+            val p = parse(legacy) ?: return null
+            if (p.hasUser) return null
+            val host = if (p.host.startsWith("[")) p.host.takeIf { ipv6.matches(it) }
+                else DomainName.legacyAscii(p.host)
+            return host?.let { serialize(p.copy(host = it)) }
+        }
+        val explicit = s.contains("://")
+        val written = parseWritten(if (explicit) s else "http://$s") ?: return null
+        if (written.hasUser) return null
+        val host = strictHost(written.host) ?: return null
+        // Choose the default scheme only after the accepted host is established.
+        val p = if (explicit || PrivateHost.isPrivate(host)) written
+            else parseWritten("https://$s") ?: return null
+        return serialize(p.copy(host = host))
+    }
+
+    private fun serialize(p: Parts) = p.base + p.path +
+        (p.query?.let { "?$it" } ?: "") + (p.fragment?.let { "#$it" } ?: "")
+
     /** The optional login page: blank is none, "/login" is on the site itself, and it must be on the same origin. */
-    fun loginPage(input: String, siteUrl: String): LoginPage {
+    fun loginPage(input: String, siteUrl: String): LoginPage = loginPage(input, siteUrl, stored = false)
+
+    internal fun storedLoginPage(input: String, siteUrl: String): LoginPage = loginPage(input, siteUrl, stored = true)
+
+    private fun loginPage(input: String, siteUrl: String, stored: Boolean): LoginPage {
         val s = input.trim()
         if (s.isEmpty()) return LoginPage.Ok(null)
         val site = parse(siteUrl) ?: return LoginPage.Invalid
         val full = if (s.startsWith("/")) site.base + s else if ("://" in s) s else site.scheme + "://" + s
-        val url = normalize(full) ?: return LoginPage.Invalid
+        val url = (if (stored) normalizeStored(full) else normalize(full)) ?: return LoginPage.Invalid
         return if (sameOrigin(url, siteUrl)) LoginPage.Ok(url) else LoginPage.OtherSite
     }
 

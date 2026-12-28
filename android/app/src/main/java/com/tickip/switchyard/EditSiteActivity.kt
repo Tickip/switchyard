@@ -124,12 +124,12 @@ class EditSiteActivity : Activity() {
             if (on && hasWindowFocus()) Alerts.askPermission(this, REQUEST_NOTIFICATIONS)
             showAlerts()
         }
-        findViewById<Button>(R.id.check_now).setOnClickListener { save()?.let { checkNow(it) } }
+        findViewById<Button>(R.id.check_now).setOnClickListener { saveReviewed(::checkNow) }
         findViewById<Button>(R.id.alerts_allow).setOnClickListener {
             startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
         }
         findViewById<Button>(R.id.save).setOnClickListener {
-            if (save() != null) {
+            saveReviewed {
                 // A share can reach the editor before MainActivity has ever been started.
                 if (intent.hasExtra(SharedOpen.EXTRA_NEW_URL)) startActivity(Intent(this, MainActivity::class.java))
                 finish()
@@ -334,8 +334,34 @@ class EditSiteActivity : Activity() {
         updateIcon()
     }
 
-    /** Saves what is filled in; null, with the reason on screen, when something is not right. */
-    private fun save(): Site? {
+    /** A stored alias is never rewritten merely by editing its other settings. */
+    private fun saveReviewed(next: (Site) -> Unit) {
+        val old = saved
+        if (old?.requiresAddressReview != true) {
+            save()?.let(next)
+            return
+        }
+        val corrected = Address.normalize(address.text.toString())
+        if (corrected == null) {
+            save()
+            return
+        }
+        val box = AlertDialog.Builder(this)
+            .setTitle(R.string.address_review_confirm_title)
+            .setMessage(getString(R.string.address_review_confirm_text,
+                Address.parse(old.url)?.base ?: old.url, Address.parse(corrected)!!.base))
+            .setPositiveButton(R.string.address_review_confirm) { _, _ ->
+                if (prefs.site(old.id) == old && Address.normalize(address.text.toString()) == corrected) {
+                    save(reviewedLegacy = true)?.let(next)
+                }
+            }
+            .setNegativeButton(R.string.cancel, null).show()
+        box.holdYes()
+        box.getButton(AlertDialog.BUTTON_POSITIVE)?.filterTouchesWhenObscured = true
+    }
+
+    /** Saves what is filled in; null, with the reason on screen, when something isn't right. */
+    private fun save(reviewedLegacy: Boolean = false): Site? {
         val old = saved
         val error = findViewById<TextView>(R.id.error)
         fun say(text: String): Site? {
@@ -348,7 +374,16 @@ class EditSiteActivity : Activity() {
         val rawLetter = iconLetter.text.toString()
         val chosenLetter = SiteIconChoice.letter(rawLetter)
         if (rawLetter.isNotBlank() && chosenLetter == null) return say(getString(R.string.site_icon_bad_letter))
-        val url = Address.normalize(address.text.toString()) ?: return say(getString(R.string.bad_address))
+        val url = Address.normalize(address.text.toString()) ?: return say(getString(
+            if (old?.requiresAddressReview == true) R.string.address_review_invalid else R.string.bad_address))
+        if (old?.requiresAddressReview == true && !reviewedLegacy) return say(getString(R.string.address_review_text))
+        // While accounts are origin-keyed, never move a quarantined entry into an
+        // existing profile, or add a site over another quarantined alias.
+        val origin = requireNotNull(Address.origin(url))
+        if (Address.origin(old?.url) != origin && prefs.sites.any { it.id != old?.id && origin in Address.protectedOrigins(it.url) &&
+                (it.requiresAddressReview || old?.requiresAddressReview == true) }) {
+            return say(getString(R.string.address_review_collision))
+        }
         val loginUrl = when (val page = Address.loginPage(login.text.toString(), url)) {
             is Address.LoginPage.Ok -> page.url
             Address.LoginPage.Invalid -> return say(getString(R.string.bad_login_page))
@@ -418,6 +453,7 @@ class EditSiteActivity : Activity() {
     // ── alerts ───────────────────────────────────────────────────────
 
     private fun checkNow(site: Site) {
+        if (site.requiresAddressReview) return findViewById<TextView>(R.id.alert_status).setText(R.string.address_review_text)
         if (site.needsHttpYes) return findViewById<TextView>(R.id.alert_status).setText(R.string.http_alerts_wait)
         val button = findViewById<Button>(R.id.check_now)
         button.isEnabled = false

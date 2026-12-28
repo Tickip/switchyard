@@ -213,7 +213,7 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         Address.sameOrigin(web.url, site.url) && web.visibility == View.VISIBLE && host.pageExportVisible(this)
 
     /** Main thread: reject callbacks from a closed or superseded profile. */
-    internal fun isCurrent() = !closed && prefs.site(site.id)?.let { !it.externalBrowser && SiteStorage.sameRevision(it, site) } == true
+    internal fun isCurrent() = !closed && prefs.site(site.id)?.let { !it.externalBrowser && !it.requiresAddressReview && SiteStorage.sameRevision(it, site) } == true
 
     init {
         configure()
@@ -330,7 +330,14 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
     }
 
     /** True when [url] must wait for the user's yes to plain http. */
-    private fun held(url: String): Boolean = site.needsHttpYes.also { if (it) fail(Problem.NotSecure(url)) }
+    private fun held(url: String): Boolean {
+        val scheme = url.substringBefore(':', "").lowercase()
+        if (site.requiresAddressReview || ((scheme == "http" || scheme == "https") && !Address.safeNetworkUrl(url))) {
+            host.sayBlocked(R.string.bad_address)
+            return true
+        }
+        return site.needsHttpYes.also { if (it) fail(Problem.NotSecure(url)) }
+    }
 
     private fun startAfresh(loads: Boolean = false, byPage: Boolean = false) {
         contextEpoch.invalidate()

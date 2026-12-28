@@ -520,7 +520,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         var gone = false
         for ((id, tab) in tabs.toMap()) {
             val site = sites.firstOrNull { it.id == id }
-            if (site == null || site.externalBrowser || site.url != tab.site.url || site.storage != tab.site.storage) {
+            if (site == null || site.requiresAddressReview || site.externalBrowser || site.url != tab.site.url || site.storage != tab.site.storage) {
                 forgetTab(id)
                 gone = true
                 continue
@@ -563,7 +563,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
     }
 
     private fun reviveBackground() {
-        for (site in prefs.sites.filter { !it.externalBrowser && it.id in revive && it.background && it.id !in tabs }) {
+        for (site in prefs.sites.filter { !it.externalBrowser && !it.requiresAddressReview && it.id in revive && it.background && it.id !in tabs }) {
             val tab = tabFor(site)
             recent.mark(site.id)
             start(tab)
@@ -573,7 +573,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
 
     /** The site's tab, made if need be; out of sight and with nothing in it yet. */
     private fun tabFor(site: Site): SiteTab = tabs.getOrPut(site.id) {
-        check(!site.externalBrowser) { "browser-only site" }
+        check(!site.externalBrowser && !site.requiresAddressReview) { "inactive site" }
         SiteTab(this, site, prefs, this).also {
             it.web.visibility = View.GONE
             pages.addView(it.web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -594,7 +594,7 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         val current = prefs.site(site.id) ?: return
         if (!SiteStorage.sameRevision(current, site)) return
         if (tabs[current.id]?.let { !SiteStorage.sameRevision(current, it.site) } == true) forgetTab(current.id)
-        if (current.externalBrowser) {
+        if (current.externalBrowser || current.requiresAddressReview) {
             // All callers, including shares, shortcuts, alerts and website links,
             // can only show the browser-mode choice. An outside launch always
             // requires a separate explicit action, never the supplied URL.
@@ -690,12 +690,16 @@ class MainActivity : Activity(), SiteTab.Host, SitePicker.Actions, Downloads.Lis
         progress.progress = tab?.loading ?: 0
         if (tab == null || tab.loading < 0) swipe.isRefreshing = false
         swipe.isEnabled = tab != null && problem == null && tab.site.pullToRefresh
-        val external = if (tab == null) prefs.site(prefs.currentId)?.takeIf { it.externalBrowser } else null
+        val inactive = if (tab == null) prefs.site(prefs.currentId) else null
         when {
-            tab == null && external != null -> showNotice(
-                getString(R.string.external_site_title, displayLabel(external.name)), getString(R.string.external_site_text),
-                R.string.external_browser_open to { confirmBrowser(external) },
-                R.string.edit_site to { edit(external) }, R.string.open_list to { picker.show() },
+            tab == null && inactive?.requiresAddressReview == true -> showNotice(
+                getString(R.string.address_review_title, displayLabel(inactive.name)), getString(R.string.address_review_text),
+                R.string.edit_site to { edit(inactive) }, R.string.open_list to { picker.show() },
+            )
+            tab == null && inactive?.externalBrowser == true -> showNotice(
+                getString(R.string.external_site_title, displayLabel(inactive.name)), getString(R.string.external_site_text),
+                R.string.external_browser_open to { confirmBrowser(inactive) },
+                R.string.edit_site to { edit(inactive) }, R.string.open_list to { picker.show() },
             )
             tab == null -> showNotice(
                 getString(R.string.no_sites_title), getString(R.string.no_sites_text),

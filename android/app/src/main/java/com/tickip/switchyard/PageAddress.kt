@@ -10,7 +10,7 @@ data class PageAddress(val url: String, val otherOrigin: Boolean) {
             // Do not expose embedded credentials, non-web schemes, hidden formatting controls,
             // or an address whose interpretation would differ from our other address checks.
             if (url.length > MAX_LENGTH || url.any { it.isWhitespace() || it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }) return null
-            if (Address.normalize(url) == null) return null
+            if (!Address.safeNetworkUrl(url)) return null
             if (Address.parse(url) == null) return null // normalize also accepts addresses without a scheme
             // Preserve the actual URL, including its path/query/fragment and escaping.
             return PageAddress(url, !Address.sameOrigin(url, site))

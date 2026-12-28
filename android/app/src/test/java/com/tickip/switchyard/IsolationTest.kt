@@ -327,12 +327,15 @@ class IsolationTest {
 
     @Test fun aPublicSiteStaysOutOfThePrivateNetwork() {
         fun blocked(own: String, url: String) = RequestRule.isBlocked(url, Address.origin(own), emptySet())
-        for (url in listOf("http://10.0.0.1/", "https://router/", "http://nas.local:8080/x", "http://[fd00::1]/", "http://localhost:3000/", "http://user@10.0.0.1/")) {
+        for (url in listOf("http://10.0.0.1/", "https://router/", "http://nas.local:8080/x", "http://[fd00::1]/", "http://localhost:3000/")) {
             assertTrue(url, blocked("https://example.com/", url))
             // A site at home does what it did before.
             assertFalse(url, blocked("http://192.168.0.1/", url))
             assertFalse(url, blocked("http://hub.local/", url))
         }
+        // User-info is refused on either network rather than interpreted as an authority.
+        assertTrue(blocked("https://example.com/", "http://user@10.0.0.1/"))
+        assertTrue(blocked("http://192.168.0.1/", "http://user@10.0.0.1/"))
         assertFalse(blocked("https://example.com/", "https://cdn.example.com/x.js"))
         assertFalse(blocked("http://192.168.0.1/", "https://cdn.example.com/x.js"))
         assertFalse(blocked("https://example.com/", "data:text/plain,x"))

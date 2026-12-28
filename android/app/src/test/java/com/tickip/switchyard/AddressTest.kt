@@ -40,6 +40,35 @@ class AddressTest {
         )) assertNull(bad, Address.normalize(bad))
     }
 
+    @Test fun strictHostAcceptanceAndLegacyKeysAreDifferentOperations() {
+        assertEquals("http://[::1]/", Address.normalize("http://[0:0:0:0:0:0:0:1]/"))
+        assertEquals("https://[::ffff:c000:201]/", Address.normalize("https://[::ffff:192.0.2.1]/"))
+        assertEquals("http://[0:0:0:0:0:0:0:1]/", Address.normalizeStored("http://[0:0:0:0:0:0:0:1]/"))
+        assertFalse(Address.safeNetworkUrl("http://[0:0:0:0:0:0:0:1]/"))
+        assertTrue(Address.safeNetworkUrl("http://[::1]/"))
+        assertEquals(setOf("http://[0:0:0:0:0:0:0:1]:80", "http://[::1]:80"),
+            Address.protectedOrigins("http://[0:0:0:0:0:0:0:1]/"))
+        for (alias in listOf("127.1", "0177.0.0.1", "0x7f000001", "2130706433", "127.0.0.1.")) {
+            val url = "http://$alias/"
+            assertNull(alias, Address.normalize(url))
+            assertFalse(alias, Address.safeNetworkUrl(url))
+            assertEquals(url, Address.normalizeStored(url))
+            assertTrue(alias, "http://127.0.0.1:80" in Address.protectedOrigins(url))
+            assertTrue(RequestRule.isBlocked(url, "http://other:80", emptySet()))
+            assertTrue(RequestRule.isBlocked("http://127.0.0.1/", "http://other:80", Address.protectedOrigins(url)))
+        }
+        for (bad in listOf("http://0x100000000/", "http://09/", "http://[::::]/",
+            "http://[1:2]/", "http://[::ffff:192.0.2.256]/", "http://%65xample.test/")) {
+            assertNull(bad, Address.normalize(bad))
+            assertFalse(bad, Address.safeNetworkUrl(bad))
+        }
+        assertEquals("https://fass.example/", Address.normalizeStored("https://fass.example/"))
+        assertEquals("https://xn--fa-hia.example/", Address.normalize("https://xn--fa-hia.example/"))
+        assertFalse(Address.sameOrigin("https://fass.example/", "https://xn--fa-hia.example/"))
+        assertNull(DomainName.conservativeAscii("fa\u00df.example"))
+        assertNull(DomainName.conservativeAscii("a\u200db.example"))
+    }
+
     @Test fun originIsSchemeHostAndPort() {
         assertEquals("http://nas:80", Address.origin("http://NAS/a/b?c"))
         assertEquals("https://nas:443", Address.origin("https://nas"))

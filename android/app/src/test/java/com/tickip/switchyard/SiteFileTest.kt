@@ -23,6 +23,34 @@ class SiteFileTest {
         assertEquals(emptyList<Site>(), SiteFile.decode("broken"))
     }
 
+    @Test fun legacyIdentitiesAndStorageAreRetainedButNeverReactivatedByImport() {
+        val canonical = a.copy(url = "http://[::1]/", storage = "short")
+        val long = b.copy(url = "http://[0:0:0:0:0:0:0:1]/", loginUrl = "http://[0:0:0:0:0:0:0:1]/login",
+            storage = "long", notes = NotePermission.ALLOWED, alertDown = true)
+        val numeric = c.copy(url = "http://127.1/", storage = "numeric")
+        val malformed = a.copy(id = "legacy-bad", url = "http://[1:2]/", storage = "bad")
+        val old = listOf(canonical, long, numeric, malformed)
+        val decoded = SiteFile.decode(SiteFile.encode(old))
+        assertEquals(old, decoded)
+        assertEquals(old, SiteStorage.assign(old, decoded) { error("automatic rekey") })
+        assertEquals(listOf(false, true, true, true), decoded.map { it.requiresAddressReview })
+        assertEquals(canonical, Route.owner(canonical.url, decoded))
+        assertNull(Route.owner(long.url, decoded))
+        val backup = SiteFile.export(old)
+        assertTrue(backup.contains(long.url))
+        assertTrue(backup.contains(numeric.url))
+        assertEquals(Parsed.LegacyAddress, import(backup))
+        assertEquals(0, n)
+        val sharing = SiteFile.sanitizedShare(old)
+        assertEquals(listOf(canonical.url), sharing.origins)
+        assertEquals(4, sharing.sourceCount)
+        assertEquals(Parsed.LegacyAddress, file("""[{"address":"https://example.com/"},{"address":"http://127.1/"}]"""))
+        assertEquals(0, n)
+        assertEquals(Parsed.LegacyAddress, file("""[{"address":"http://[0:0:0:0:0:0:0:1]/"}]"""))
+        assertEquals(0, n)
+        assertEquals(canonical.url, (import(SiteFile.export(listOf(canonical))) as Parsed.Ok).sites.single().url)
+    }
+
     @Test fun groupsTravelOnlyWithCompleteBackupAndOldFilesStayUngrouped() {
         val grouped = listOf(a.copy(group = "Lab"), b, c.copy(group = "Work"))
         assertEquals(grouped, SiteFile.decode(SiteFile.encode(grouped)))

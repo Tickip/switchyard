@@ -52,6 +52,8 @@ object SiteFile {
         object NotAList : Parsed()
         object TooNew : Parsed()
         object TooLarge : Parsed()
+        /** An old accepted destination requires review; do not offer lossy partial replacement. */
+        object LegacyAddress : Parsed()
     }
 
     // ── the phone's own copy ─────────────────────────────────────────
@@ -71,7 +73,7 @@ object SiteFile {
         (0 until array.length()).mapNotNull { i ->
             val o = array.opt(i) as? JSONObject
             val id = o?.opt("id") as? String
-            if (o == null || id.isNullOrEmpty()) null else read(o, id)?.copy(
+            if (o == null || id.isNullOrEmpty()) null else read(o, id, stored = true)?.copy(
                 storage = o.opt("storage") as? String ?: "",
                 notes = NotePermission.read(o.opt("notes")),
                 background = o.opt("background") == true,
@@ -128,7 +130,7 @@ object SiteFile {
 
     fun sanitizedShare(sites: List<Site>): SanitizedShare {
         val origins = sites.mapNotNull { site ->
-            Address.normalize(site.url)?.let(Address::parse)?.let { it.base + "/" }
+            site.url.takeIf(Address::safeNetworkUrl)?.let(Address::parse)?.let { it.base + "/" }
         }.distinct()
         val text = JSONObject()
             .put("app", "switchyard")
@@ -158,6 +160,22 @@ object SiteFile {
         if (format > FORMAT) return Parsed.TooNew
         if (array == null) return Parsed.NotAList
         if (array.length() > MAX_RECOVERY_SITES) return Parsed.TooLarge
+        // Format 1 older exports used legacy normalized host keys. Refuse a
+        // backup whose accepted old address or related endpoint would change
+        // identity or be rejected now, rather than silently merge/drop entries.
+        for (i in 0 until array.length()) {
+            val o = array.opt(i) as? JSONObject ?: continue
+            val input = o.opt("address") as? String ?: continue
+            val old = Address.normalizeStored(input) ?: continue
+            val current = Address.normalize(input)
+            if (current == null || Address.origin(old) != Address.origin(current)) return Parsed.LegacyAddress
+            for (field in listOf("loginPage", "alertsAddress")) {
+                val page = o.opt(field) as? String ?: continue
+                val prior = (Address.storedLoginPage(page, old) as? Address.LoginPage.Ok)?.url ?: continue
+                val next = (Address.loginPage(page, current) as? Address.LoginPage.Ok)?.url
+                if (next == null || Address.origin(prior) != Address.origin(next)) return Parsed.LegacyAddress
+            }
+        }
         val sites = (0 until array.length())
             .mapNotNull { i -> (array.opt(i) as? JSONObject)?.let { read(it, newId()) } }
             .distinctBy { it.url }
@@ -184,11 +202,16 @@ object SiteFile {
         }
         .apply { Site.cleanGroup(s.group)?.let { put("group", it) } }
 
-    private fun read(o: JSONObject, id: String): Site? {
-        val url = (o.opt("address") as? String)?.let { Address.normalize(it) } ?: return null
+    private fun read(o: JSONObject, id: String, stored: Boolean = false): Site? {
+        val url = (o.opt("address") as? String)?.let {
+            if (stored) Address.normalizeStored(it) else Address.normalize(it)
+        } ?: return null
         val name = (o.opt("name") as? String)?.let { Site.cleanName(it) }.orEmpty()
-        val login = (o.opt("loginPage") as? String)?.let { Address.loginPage(it, url) } as? Address.LoginPage.Ok
-        val feed = (o.opt("alertsAddress") as? String)?.let { Address.loginPage(it, url) } as? Address.LoginPage.Ok
+        fun endpoint(field: String) = (o.opt(field) as? String)?.let {
+            if (stored) Address.storedLoginPage(it, url) else Address.loginPage(it, url)
+        } as? Address.LoginPage.Ok
+        val login = endpoint("loginPage")
+        val feed = endpoint("alertsAddress")
         return Site(
             id = id,
             name = name.ifEmpty { Address.display(url).take(Site.MAX_NAME) },

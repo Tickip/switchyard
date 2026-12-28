@@ -192,8 +192,11 @@ class SitePicker(private val activity: Activity, private val prefs: Prefs, priva
                 text = activity.displayLabel(site.name)
                 typeface = if (current) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             }
-            val address = if (site.externalBrowser) activity.getString(R.string.external_browser_row, activity.displayAddress(Address.display(site.url)))
-                else activity.displayAddress(Address.display(site.url))
+            val address = when {
+                site.requiresAddressReview -> activity.getString(R.string.address_review_row, activity.displayAddress(Address.display(site.url)))
+                site.externalBrowser -> activity.getString(R.string.external_browser_row, activity.displayAddress(Address.display(site.url)))
+                else -> activity.displayAddress(Address.display(site.url))
+            }
             view.findViewById<TextView>(R.id.address).text = address
             view.findViewById<View>(R.id.current_site).visibility = if (current) View.VISIBLE else View.GONE
             view.findViewById<TextView>(R.id.site_group).apply {

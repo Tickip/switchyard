@@ -173,6 +173,15 @@
     <string name="login_page_intro">Only for a site that just says “unauthorized” when you\'re logged out. Switchyard then opens this page for you.</string>
     <string name="login_page_hint" translatable="false">/login</string>
     <string name="save">Save</string>
+    <string name="address_review_title">%1$s needs its address reviewed</string>
+    <string name="address_review_row">%1$s - Review address</string>
+    <string name="address_review_text">This older address does not match the canonical destination used by the browser. It is kept in your list and private backup, but will not be opened or checked automatically. Review it in Edit site. Nothing has been moved or merged.</string>
+    <string name="address_review_invalid">Enter a valid address. For an IPv4 address, use four ordinary decimal numbers separated by dots.</string>
+    <string name="address_review_confirm_title">Change this older address?</string>
+    <string name="address_review_confirm_text">Saved identity: %1$s\nNew identity: %2$s\n\nChanging it starts fresh browsing storage. Saved logins, alert keys and history do not transfer; existing notification, cleartext and app-identification grants reset. Alert/background switches remain as edited. Keep a private backup if you need the original entry. No other profile will be joined.</string>
+    <string name="address_review_confirm">Change and start fresh</string>
+    <string name="address_review_collision">This destination overlaps an older saved address or another profile. No profiles were joined. Keep the original entries and choose a different address, or resolve the duplicate explicitly before saving.</string>
+    <string name="import_legacy_address">An older address in this file needs review. Nothing was changed. Keep the original private backup; correct the address in a separate private copy before importing.</string>
     <string name="bad_address">That address doesn\'t look right. It should look like example.com, or 10.0.0.5:8080 for a device at home</string>
     <string name="bad_login_page">The login page address doesn\'t look right. It should look like /login</string>
     <string name="login_page_elsewhere">The login page has to be on the same site, so it should start with %1$s</string>

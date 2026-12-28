@@ -19,7 +19,7 @@ class Prefs(context: Context) {
             val now = named.associateBy { it.id }
             for (old in before) if (now[old.id]?.url != old.url) edit.remove("last_${old.id}")
             edit.apply()
-            listedOrigins = named.mapNotNull { Address.origin(it.url) }.toSet()
+            listedOrigins = named.flatMap { Address.protectedOrigins(it.url) }.toSet()
         }
 
     /** Call only on cold startup, before any sites setter can have staged an asynchronous disk write. */
@@ -30,7 +30,7 @@ class Prefs(context: Context) {
     fun fillInStorage() {
         val saved = sites
         if (saved.any { it.storage.isEmpty() }) sites = saved
-        else listedOrigins = saved.mapNotNull { Address.origin(it.url) }.toSet()
+        else listedOrigins = saved.flatMap { Address.protectedOrigins(it.url) }.toSet()
     }
 
     fun site(id: String?): Site? = if (id == null) null else sites.firstOrNull { it.id == id }
@@ -42,7 +42,7 @@ class Prefs(context: Context) {
 
     /** The page to come back to: the last one seen on the site, or its own address. */
     fun lastPage(site: Site): String =
-        sp.getString("last_${site.id}", null)?.takeIf { Address.sameOrigin(it, site.url) } ?: site.url
+        sp.getString("last_${site.id}", null)?.takeIf { Address.safeNetworkUrl(it) && Address.sameOrigin(it, site.url) } ?: site.url
 
     fun setLastPage(site: Site, url: String) {
         if (SiteStorage.sameRevision(this.site(site.id), site)) sp.edit().putString("last_${site.id}", url).apply()

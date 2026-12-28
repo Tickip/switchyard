@@ -79,22 +79,26 @@ class SiteProbe(
     }
 
     /** The site's own alerts. No other trouble than the four answers it can give means anything. */
-    fun feed(url: String, key: String, identify: Boolean = false): FeedAnswer? = try {
-        val answer = get(url.substringBefore('#'), null, key, identify = identify)
-        when (answer.code) {
-            200 -> answer.body?.let { Feed.read(it) } ?: FeedAnswer.NotFeed
-            401 -> FeedAnswer.KeyRefused
-            404 -> FeedAnswer.NotSetUp
-            503 -> FeedAnswer.NoReading
-            else -> FeedAnswer.NotFeed
+    fun feed(url: String, key: String, identify: Boolean = false): FeedAnswer? {
+        if (!Address.safeNetworkUrl(url)) return null
+        return try {
+            val answer = get(url.substringBefore('#'), null, key, identify = identify)
+            when (answer.code) {
+                200 -> answer.body?.let { Feed.read(it) } ?: FeedAnswer.NotFeed
+                401 -> FeedAnswer.KeyRefused
+                404 -> FeedAnswer.NotSetUp
+                503 -> FeedAnswer.NoReading
+                else -> FeedAnswer.NotFeed
+            }
+        } catch (_: IOException) {
+            null
+        } catch (_: RuntimeException) {
+            null // Not passed on: its message could hold the key.
         }
-    } catch (_: IOException) {
-        null
-    } catch (_: RuntimeException) {
-        null // Not passed on: its message could hold the key.
     }
 
     fun one(url: String, printer: PrinterJob?, identify: Boolean = false): Probe {
+        if (!Address.safeNetworkUrl(url)) return Probe(Seen(Life.SILENT, null))
         val at = Address.parse(url) ?: return Probe(Seen(Life.SILENT, null))
         val kind = kindOf(at.host)
         return try {

@@ -189,6 +189,7 @@ class SettingsActivity : Activity() {
                 SiteFile.Parsed.NotAList -> importRefused(R.string.import_not_a_list)
                 SiteFile.Parsed.TooNew -> importRefused(R.string.import_too_new)
                 SiteFile.Parsed.TooLarge -> importRefused(R.string.import_too_large)
+                SiteFile.Parsed.LegacyAddress -> importRefused(R.string.import_legacy_address)
                 is SiteFile.Parsed.Ok ->
                     if (parsed.sites.isEmpty()) importRefused(R.string.import_no_sites) else confirmImport(parsed)
             }
@@ -214,6 +215,7 @@ class SettingsActivity : Activity() {
     /** Says exactly what either choice does; nothing changes before one is tapped. */
     private fun confirmImport(parsed: SiteFile.Parsed.Ok) {
         val before = prefs.sites
+        if (legacyCollision(before, parsed.sites)) return importRefused(R.string.address_review_collision)
         val plan = ImportPlan(before, parsed.sites)
         val replacement = plan.replace()
         val added = plan.add()
@@ -246,7 +248,18 @@ class SettingsActivity : Activity() {
         dialog.show()
     }
 
+    private fun legacyCollision(before: List<Site>, after: List<Site>): Boolean {
+        val legacy = before.filter { it.requiresAddressReview }
+        val active = after.filterNot { it.requiresAddressReview }
+        val newlyActive = active.filter { candidate -> before.none { it.id == candidate.id && it.url == candidate.url } }
+        val protected = legacy.flatMap { Address.protectedOrigins(it.url) }.toSet()
+        val removed = legacy.filter { old -> after.none { it.id == old.id } }.flatMap { Address.protectedOrigins(it.url) }.toSet()
+        return newlyActive.any { Address.origin(it.url) in protected } ||
+            active.any { Address.origin(it.url) in removed }
+    }
+
     private fun applyImport(sites: List<Site>, recovery: Boolean = false) {
+        if (legacyCollision(prefs.sites, sites)) return importRefused(R.string.address_review_collision)
         if (recovery) {
             if (SiteFile.size(sites).recoveryLimit != null) return importRefused(R.string.import_too_large)
         } else {

@@ -36,6 +36,9 @@ data class Site(
     val iconLetter: String? = null,
     val iconImage: String? = null,
 ) {
+    /** Retain legacy identity and profile, but never use an address with a differing browser identity. */
+    val requiresAddressReview: Boolean get() = !Address.safeNetworkUrl(url)
+
     /** Nothing is loaded from it or sent to it until the user has accepted that. */
     val needsHttpYes: Boolean get() = !httpAccepted && !Address.isHttps(url) && !PrivateHost.isIn(url)
 

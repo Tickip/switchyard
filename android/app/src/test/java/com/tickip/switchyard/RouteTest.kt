@@ -41,7 +41,7 @@ class RouteTest {
     @Test fun everythingElseGoesOutsideOrNowhere() {
         assertEquals(Route.Outside, from(wiki, "https://example.com/"))
         assertEquals(Route.Outside, from(wiki, "mailto:someone@example.com"))
-        assertEquals(Route.Outside, from(wiki, "http://192.0.2.10:8080@example.com/"))
+        assertEquals(Route.Block, from(wiki, "http://192.0.2.10:8080@example.com/")) // Never forward user-info/credentials.
         assertEquals(Route.Stay, from(wiki, "about:blank"))
         assertEquals(Route.Stay, from(wiki, "blob:http://192.0.2.10:8080/1-2"))
         for (bad in listOf("file:///data/x", "content://a/b", "javascript:alert(1)", "intent://x#Intent;end", "")) {

@@ -149,6 +149,7 @@ object RequestRule {
     fun isBlocked(url: String, own: String?, listed: Set<String>): Boolean {
         val scheme = url.substringBefore(':', "").lowercase()
         if (scheme == "content" || scheme == "file") return true
+        if ((scheme == "http" || scheme == "https") && !Address.safeNetworkUrl(url)) return true
         val origin = Address.origin(url) ?: return false
         if (origin == own) return false
         return origin in listed || (own != null && PrivateHost.isIn(url) && !PrivateHost.isIn(own))

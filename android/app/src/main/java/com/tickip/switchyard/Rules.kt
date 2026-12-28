@@ -20,9 +20,10 @@ sealed class Route {
         private val never = setOf("file", "content", "javascript", "android-app", "intent")
 
         fun of(url: String, current: Site, sites: List<Site>): Route {
+            val scheme = url.substringBefore(':', "").lowercase()
+            if ((scheme == "http" || scheme == "https") && !Address.safeNetworkUrl(url)) return Block
             val origin = Address.origin(url)
             if (origin == null) {
-                val scheme = url.substringBefore(':', "").lowercase()
                 return when {
                     scheme in inPage -> Stay
                     scheme.isEmpty() || scheme in never -> Block
@@ -38,8 +39,9 @@ sealed class Route {
          * ("/admin/" over "/" for "/admin/x"), else the first one on that origin.
          */
         fun owner(url: String, sites: List<Site>): Site? {
+            if (!Address.safeNetworkUrl(url)) return null
             val target = Address.parse(url) ?: return null
-            val onOrigin = sites.filter { Address.origin(it.url) == target.origin }
+            val onOrigin = sites.filter { !it.requiresAddressReview && Address.origin(it.url) == target.origin }
             return onOrigin.filter { covers(Address.parse(it.url)!!.path, target.path) }
                 .maxByOrNull { Address.parse(it.url)!!.path.trimEnd('/').length }
                 ?: onOrigin.firstOrNull()
