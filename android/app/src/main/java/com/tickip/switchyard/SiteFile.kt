@@ -86,10 +86,13 @@ object SiteFile {
         emptyList()
     }
 
-    /** References from the durable startup file, independent of URL parsing. Corrupt list = no GC. */
+    /** References from the durable startup file, independent of URL parsing. Missing/corrupt list = no GC. */
     internal fun startupIconFiles(text: String?): Set<String>? {
+        // Only an explicitly saved empty array proves that there are no references.
+        // A missing preferences value may indicate a failed restore or lost list.
+        if (text == null) return null
         return try {
-            val array = JSONArray(text ?: "[]")
+            val array = JSONArray(text)
             val keep = mutableSetOf<String>()
             for (i in 0 until array.length()) {
                 val row = array.opt(i) as? JSONObject ?: return null

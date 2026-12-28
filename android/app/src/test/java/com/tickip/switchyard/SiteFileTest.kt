@@ -67,7 +67,9 @@ class SiteFileTest {
         // A broken/legacy URL must not authorize deletion of its still-referenced local photo.
         val raw = """[{"id":"${picture.id}","address":"broken","iconImage":"${picture.iconImage}"}]"""
         assertEquals(setOf(expected), SiteFile.startupIconFiles(raw))
-        assertEquals(emptySet<String>(), SiteFile.startupIconFiles(null))
+        assertEquals(emptySet<String>(), SiteFile.startupIconFiles("[]"))
+        assertNull(SiteFile.startupIconFiles(null))
+        assertNull(SiteFile.startupIconFiles(""))
         assertNull(SiteFile.startupIconFiles("broken JSON"))
         assertNull(SiteFile.startupIconFiles("""[{"address":"https://example.com/","iconImage":"${picture.iconImage}"}]"""))
         assertNull(SiteFile.startupIconFiles("""[{"id":"a","iconImage":"../../other.png"}]"""))
