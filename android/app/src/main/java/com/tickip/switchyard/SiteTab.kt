@@ -866,7 +866,14 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
                 report(R.string.download_blob_failed)
             } else host.saveDataUrl(data, name)
         }
-        file = FileOffer(name, kind, size, own, ::prepare, ::start, { end(false) })
+        fun current(): Boolean {
+            if (payload != null && isCurrent() && problem == null && web.url == page &&
+                exportEpoch == generation && SystemClock.elapsedRealtime() < deadline) return true
+            end(true)
+            if (host.pageExportVisible(this)) report(failure)
+            return false
+        }
+        file = FileOffer(name, kind, size, own, ::prepare, ::start, { end(false) }, current = ::current)
         return file
     }
 
@@ -988,7 +995,14 @@ class SiteTab(private val activity: Activity, site: Site, private val prefs: Pre
         }
         // Discard explicitly declined offers without reporting a failure.
         fun drop() { terminal(null) }
-        file = FileOffer(name, type, 0, own, ::prepare, ::start, ::drop)
+        fun current(): Boolean {
+            if (live()) return true
+            val res = if (sameDocument()) R.string.download_blob_failed else R.string.download_blob_changed
+            terminal(res)
+            if (host.pageExportVisible(this)) report(res)
+            return false
+        }
+        file = FileOffer(name, type, 0, own, ::prepare, ::start, ::drop, current = ::current)
         return file
     }
 
