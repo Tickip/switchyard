@@ -31,8 +31,21 @@ jobs:
           java-version: '17'
       - name: Validate the Gradle wrapper
         uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5
-      - name: Install Android SDK requirements
-        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      # A hosted image may have the SDK installed without sdkmanager on PATH.
+      # Set up the SDK explicitly before Gradle or the emulator action uses it.
+      - name: Set up Android SDK requirements
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          # Build 14742923 is command-line tools 20.0, also used by the pinned emulator action.
+          cmdline-tools-version: '14742923'
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Verify Android SDK requirements
+        run: |
+          command -v sdkmanager
+          sdkmanager --version
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/aapt2"
+          test -x "$ANDROID_HOME/platform-tools/adb"
       - name: Build and check the debug app
         working-directory: android
         run: ./gradlew --no-daemon assembleDebug testDebugUnitTest lintDebug
