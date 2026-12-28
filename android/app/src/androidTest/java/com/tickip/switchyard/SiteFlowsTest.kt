@@ -1,0 +1,235 @@
+package com.tickip.switchyard
+
+import android.content.ContentUris
+import android.content.Intent
+import android.net.Uri
+import android.os.SystemClock
+import android.provider.MediaStore
+import android.util.Base64
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
+import androidx.test.uiautomator.Until
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.concurrent.thread
+
+/**
+ * A clean-emulator smoke test of the real Activity, WebView, pop-up login and download.
+ * Two HTTP servers on the same loopback host but different ports model two home sites.
+ * No public web service, real account, external download, or signing material is used.
+ */
+@RunWith(AndroidJUnit4::class)
+class SiteFlowsTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+    private val device = UiDevice.getInstance(instrumentation)
+    private val pkg = context.packageName
+    private val timeout = 30_000L
+
+    private fun find(selector: BySelector): UiObject2 =
+        device.wait(Until.findObject(selector), timeout) ?: error("Timed out waiting for $selector")
+
+    private fun text(value: String) = find(By.text(value))
+    private fun res(id: String) = find(By.res(pkg, id))
+    private fun label(id: Int) = context.getString(id)
+    private fun pick(name: String) {
+        res("switch_button").click()
+        text(name).click()
+    }
+
+    private fun eventually(message: String, check: () -> Boolean) {
+        val deadline = SystemClock.elapsedRealtime() + timeout
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (check()) return
+            SystemClock.sleep(100)
+        }
+        assertTrue(message, check())
+    }
+
+    @Test
+    fun openSwitchCookiesLoginDeleteAndDownload() {
+        // Do not silently skip the isolation check on an obsolete WebView. A CI image without
+        // MULTI_PROFILE cannot validate this security property and should fail with a diagnosis.
+        instrumentation.runOnMainSync {
+            assertTrue("CI needs WebView MULTI_PROFILE support", Profiles.supported)
+        }
+        val downloadName = "switchyard-ci-${UUID.randomUUID()}.txt"
+        val payload = "Switchyard fixture download\n"
+        val authValue = "Basic " + Base64.encodeToString("fixture:secret".toByteArray(), Base64.NO_WRAP)
+        var downloadUri: Uri? = null
+        FixtureServer("A", downloadName, payload, authValue).use { a ->
+            FixtureServer("B", downloadName, payload, authValue).use { b ->
+                val first = Site(Prefs.newId(), "Fixture A", a.url)
+                val second = Site(Prefs.newId(), "Fixture B", b.url)
+                val prefs = Prefs(context)
+                // Seed the list before launch; opening/switching/deleting is done through
+                // the real user interface. Fresh CI AVD has no real site data.
+                instrumentation.runOnMainSync {
+                    check(prefs.sites.isEmpty()) { "Run on a fresh emulator with no saved sites." }
+                    prefs.lastUpdateCheck = System.currentTimeMillis() // No GitHub update request.
+                    prefs.sites = listOf(first, second)
+                    prefs.currentId = first.id
+                }
+                try {
+                    context.startActivity(Intent(context, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    text("Home A")
+                    eventually("First site loaded") { a.requests.any { it.path == "/" } }
+
+                    pick(second.name)
+                    text("Home B")
+                    eventually("Second site loaded") { b.requests.any { it.path == "/" } }
+                    val firstB = b.requests.first { it.path == "/" }
+                    assertFalse("A's cookie reached B", firstB.cookie.contains("session=A"))
+
+                    pick(first.name)
+                    text("Home A")
+                    val before = a.requests.count { it.path == "/" }
+                    res("switch_button").click()
+                    find(By.res("android", "button2")).click()
+                    eventually("Reload did not preserve site A's cookie") {
+                        a.requests.filter { it.path == "/" }.drop(before).any { it.cookie.contains("session=A") }
+                    }
+                    assertFalse("B's cookie reached A",
+                        a.requests.filter { it.path == "/" }.drop(before).any { it.cookie.contains("session=B") })
+                    text("Home A")
+
+                    text("Open login fixture").click()
+                    res("user").text = "fixture"
+                    res("password").text = "secret"
+                    find(By.res("android", "button1")).click()
+                    text("Authenticated A")
+                    eventually("Server never received the entered login") {
+                        a.requests.any { it.path == "/auth" && it.authorization == authValue }
+                    }
+
+                    text("Download fixture").click()
+                    // Auto-start on a user tap is normal. If the page produces a confirmation,
+                    // accept just this fixture and then verify the exact saved file contents.
+                    eventually("Fixture download did not finish") {
+                        if (device.hasObject(By.text(label(R.string.download_ask_title)))) {
+                            device.findObject(By.res("android", "button1"))
+                                ?.takeIf { it.isEnabled }?.click()
+                        }
+                        downloadUri = findDownload(downloadName)
+                        downloadUri != null
+                    }
+                    val actual = context.contentResolver.openInputStream(requireNotNull(downloadUri))!!
+                        .bufferedReader().use { it.readText() }
+                    assertEquals(payload, actual)
+                    assertTrue("Download did not use the site's cookie",
+                        a.requests.any { it.path == "/file" && it.cookie.contains("session=A") })
+                    assertFalse("Download used another site's cookie",
+                        a.requests.any { it.path == "/file" && it.cookie.contains("session=B") })
+
+                    res("switch_button").click()
+                    find(By.desc(context.getString(R.string.more_for, second.name))).click()
+                    text(label(R.string.delete_site)).click()
+                    find(By.res("android", "button1")).click()
+                    eventually("Deleted site still present") { prefs.site(second.id) == null }
+                    assertNotNull(prefs.site(first.id))
+                    res("switch_button").click()
+                    text(first.name)
+                    assertNull(device.findObject(By.text(second.name)))
+                } finally {
+                    downloadUri?.let { context.contentResolver.delete(it, null, null) }
+                }
+            }
+        }
+    }
+
+    private fun findDownload(name: String): Uri? {
+        val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        return context.contentResolver.query(collection, arrayOf(MediaStore.Downloads._ID),
+            "${MediaStore.Downloads.DISPLAY_NAME}=? AND ${MediaStore.Downloads.IS_PENDING}=0",
+            arrayOf(name), null)?.use { cursor ->
+            if (cursor.moveToFirst()) ContentUris.withAppendedId(collection, cursor.getLong(0)) else null
+        }
+    }
+
+    private data class Request(val path: String, val cookie: String, val authorization: String)
+
+    private class FixtureServer(
+        private val site: String,
+        private val filename: String,
+        private val payload: String,
+        private val authValue: String,
+    ) : AutoCloseable {
+        private val server = ServerSocket(0, 10, InetAddress.getByName("127.0.0.1"))
+        val url = "http://127.0.0.1:${server.localPort}/"
+        val requests = CopyOnWriteArrayList<Request>()
+        private val listener = thread(isDaemon = true, name = "fixture-$site") {
+            while (!server.isClosed) {
+                val socket = try { server.accept() } catch (_: java.io.IOException) { break }
+                // Chrome may pre-open idle sockets. Don't let one block another request.
+                thread(isDaemon = true) {
+                    socket.use {
+                        try { reply(it) } catch (_: java.io.IOException) { /* client closed */ }
+                    }
+                }
+            }
+        }
+
+        private fun reply(socket: Socket) {
+            socket.soTimeout = 5_000
+            val reader = socket.getInputStream().bufferedReader(Charsets.US_ASCII)
+            val line = reader.readLine() ?: return
+            val path = line.split(' ').getOrNull(1) ?: return
+            val headers = mutableMapOf<String, String>()
+            while (true) {
+                val header = reader.readLine()?.takeIf { it.isNotEmpty() } ?: break
+                headers[header.substringBefore(':').lowercase()] = header.substringAfter(':').trim()
+            }
+            val request = Request(path, headers["cookie"].orEmpty(), headers["authorization"].orEmpty())
+            requests += request
+            val extra = mutableListOf<String>()
+            var status = "200 OK"
+            var type = "text/html; charset=utf-8"
+            val body = when (path) {
+                "/" -> {
+                    extra += "Set-Cookie: session=$site; Path=/"
+                    page("Home $site", "<a href='/auth'>Open login fixture</a>")
+                }
+                "/auth" -> if (request.authorization == authValue) {
+                    page("Authenticated $site", "<a href='/file'>Download fixture</a>")
+                } else {
+                    status = "401 Unauthorized"
+                    extra += "WWW-Authenticate: Basic realm=\"Switchyard fixture $site\""
+                    "Login required"
+                }
+                "/file" -> {
+                    type = "application/octet-stream"
+                    extra += "Content-Disposition: attachment; filename=\"$filename\""
+                    payload
+                }
+                else -> { status = "404 Not Found"; "" }
+            }.toByteArray(Charsets.UTF_8)
+            val out = socket.getOutputStream()
+            out.write(("HTTP/1.1 $status\r\nConnection: close\r\nCache-Control: no-store\r\n" +
+                "Content-Type: $type\r\nContent-Length: ${body.size}\r\n" +
+                extra.joinToString("") { "$it\r\n" } + "\r\n").toByteArray(Charsets.US_ASCII))
+            out.write(body)
+            out.flush()
+        }
+
+        private fun page(title: String, link: String) = """
+            <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>$title</title></head><body><h1>$title</h1><p>$link</p></body></html>
+        """.trimIndent()
+
+        override fun close() {
+            server.close()
+            listener.join(1_000)
+        }
+    }
+}

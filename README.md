@@ -441,6 +441,14 @@ cd android
 ./gradlew testDebugUnitTest lintDebug
 ```
 
+The GitHub Actions **Android CI** workflow builds the debug APK, runs JVM
+tests and lint, and runs an emulator test of opening, switching and deleting
+sites, separate cookies, pop-up logins and downloads. It does not use release
+signing credentials. To run the emulator check locally, start a fresh Android 35
+emulator with an up-to-date WebView (multi-profile support), then run
+`./gradlew connectedDebugAndroidTest` from `android/`. The test uses generated
+loopback fixtures only; don't run it on a device with saved sites.
+
 The version is set once, in `android/app/build.gradle.kts`. The app's rules
 (what a link does, how sites are kept apart, when an alert is due, which sites stay loaded, when a login is used, when a download starts, what a list
 file may contain, what a page may show as a notification) are plain Kotlin with tests that need no phone.
